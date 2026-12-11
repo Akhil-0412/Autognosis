@@ -1,480 +1,657 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { useState, useEffect } from "react";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+
 import { AppShell } from "@/components/AppShell";
+import { FailureNotice } from "@/components/FailureNotice";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Icon } from "@/components/Icon";
-import { VehicleModal } from "@/components/VehicleModal";
+import { MarkFixedButton } from "@/components/MarkFixedButton";
+import { MessageText } from "@/components/MessageText";
+import { ServiceLog } from "@/components/ServiceLog";
+import { HealthRing, SeverityBadge, StatusPill } from "@/components/Status";
+import { TriagePanel } from "@/components/TriagePanel";
+import { VehicleDialog } from "@/components/VehicleDialog";
+import { formatCountdown, msUntilReset, questionsLeft, usePlan, useQuota } from "@/lib/plans";
+import { formatDistance, usePreferences } from "@/lib/preferences";
+import { hasActiveWarranty, useRecords } from "@/lib/service";
+import { ask, dismissFailure, greeting, starterPrompts, useSparkyState } from "@/lib/sparky";
+import { useHydrated, useNow } from "@/lib/store";
+import { clearThread, latestTriage, useThread, type ChatMessage } from "@/lib/threads";
+import { cn } from "@/lib/utils";
 import {
-  getActiveVehicles,
-  getActiveVehicle,
+  assessVehicle,
   setActiveVehicleId,
+  setDemoMode,
+  timeAgo,
+  useActiveVehicle,
+  useVehicles,
+  vehicleName,
   type Vehicle,
 } from "@/lib/vehicles";
-import {
-  getDailyUsage,
-  recordPromptUsage,
-  getTimeUntilMidnight,
-  type DailyUsage,
-} from "@/lib/usage";
-import { getApiUrl } from "@/lib/api";
 
 export const Route = createFileRoute("/ai-mechanic")({
   component: AiMechanicPage,
   head: () => ({
     meta: [
-      { title: "Sparky AI Mechanic — Live Vehicle Diagnosis" },
+      { title: "Sparky AI Mechanic — Autognosis" },
       {
         name: "description",
         content:
-          "Chat with Sparky, the Autognosis AI mechanic. Describe symptoms or connect an OBD2 scanner for live fault analysis.",
+          "Describe a symptom, warning light or fault code and get a diagnosis, urgency rating and repair cost for your vehicle.",
       },
-      { property: "og:title", content: "Sparky AI Mechanic — Live Vehicle Diagnosis" },
-      {
-        property: "og:description",
-        content: "Describe symptoms or connect an OBD2 scanner for instant AI fault analysis.",
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
 });
 
-type Message =
-  | { role: "system"; text: string }
-  | { role: "user"; text: string; time: string }
-  | {
-      role: "sparky";
-      text: string;
-      suggestions?: string[];
-      video_link?: string | null;
-      video_label?: string | null;
-    };
-
 function AiMechanicPage() {
-  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
-  const [activeVeh, setActiveVeh] = useState<Vehicle | null>(null);
-  const [messages, setMessages] = useState<Message[]>([]);
-  const [draft, setDraft] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [activeDiagnosis, setActiveDiagnosis] = useState<string | null>(null);
-  const [modalOpen, setModalOpen] = useState(false);
-  const [usage, setUsage] = useState<DailyUsage>(getDailyUsage());
-  const [countdown, setCountdown] = useState(getTimeUntilMidnight());
-
-  const triggerSystemInit = async (vehicle: Vehicle) => {
-    setLoading(true);
-    try {
-      const res = await fetch(getApiUrl("/analyze"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          query: "[SYSTEM_INIT]",
-          make: vehicle.make,
-          model: vehicle.model,
-          year: vehicle.year,
-          mileage: vehicle.mileage,
-          history: [],
-        }),
-      });
-
-      if (!res.ok) throw new Error(`Server returned ${res.status}`);
-
-      const data = await res.json();
-      const sparkyReply: Message = {
-        role: "sparky",
-        text: data.response || "Connection established. How can I help you today?",
-        suggestions: data.suggestions && data.suggestions.length > 0 ? data.suggestions : undefined,
-        video_link: data.video_link,
-        video_label: data.video_label,
-      };
-
-      setMessages((prev) => [...prev, sparkyReply]);
-    } catch (err) {
-      setMessages((prev) => [
-        ...prev,
-        {
-          role: "sparky",
-          text: `Connection established. I am ready to assist with your ${vehicle.year} ${vehicle.make} ${vehicle.model}. What seems to be the issue?`,
-          suggestions: ["Diagnose symptom", "Maintenance schedule"],
-        },
-      ]);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const initVehicles = () => {
-    const list = getActiveVehicles();
-    setVehicles(list);
-    const curr = getActiveVehicle();
-    setActiveVeh(curr);
-
-    if (curr) {
-      setMessages([
-        { role: "system", text: `[SYSTEM_INIT] CONNECTED TO ${curr.year} ${curr.make.toUpperCase()} ${curr.model.toUpperCase()} (OBD2 LINK ESTABLISHED)` }
-      ]);
-      triggerSystemInit(curr);
-    } else {
-      setMessages([
-        { role: "system", text: "[SYSTEM_INIT] NO VEHICLES REGISTERED" },
-        {
-          role: "sparky",
-          text: "You don't have any vehicles registered yet. Click 'Register Vehicle' at the top or register one now so I know what car we're working on!",
-          suggestions: ["How does Autognosis AI diagnose cars?", "Show supported OBD2 protocols"],
-        },
-      ]);
-    }
-  };
-
-  useEffect(() => {
-    initVehicles();
-    setUsage(getDailyUsage());
-
-    const timer = setInterval(() => {
-      setCountdown(getTimeUntilMidnight());
-      setUsage(getDailyUsage());
-    }, 1000);
-
-    const handleUpdate = () => {
-      const list = getActiveVehicles();
-      setVehicles(list);
-      const curr = getActiveVehicle();
-      setActiveVeh(curr);
-      setUsage(getDailyUsage());
-    };
-
-    window.addEventListener("autognosis_active_vehicle_changed", handleUpdate);
-    window.addEventListener("autognosis_vehicles_changed", handleUpdate);
-    window.addEventListener("autognosis_mode_changed", handleUpdate);
-    window.addEventListener("autognosis_usage_updated", handleUpdate);
-    return () => {
-      clearInterval(timer);
-      window.removeEventListener("autognosis_active_vehicle_changed", handleUpdate);
-      window.removeEventListener("autognosis_vehicles_changed", handleUpdate);
-      window.removeEventListener("autognosis_mode_changed", handleUpdate);
-      window.removeEventListener("autognosis_usage_updated", handleUpdate);
-    };
-  }, []);
-
-  const handleSwitchVehicle = (vehId: string) => {
-    setActiveVehicleId(vehId);
-    const target = vehicles.find((v) => v.id === vehId);
-    if (target) {
-      setActiveVeh(target);
-      setMessages((prev) => [
-        ...prev,
-        {
-          role: "system",
-          text: `[TELEMETRY_SWITCH] DIAGNOSTIC CONTEXT SWITCHED TO ${target.year} ${target.make} ${target.model} (${target.plate})`,
-        }
-      ]);
-      triggerSystemInit(target);
-    }
-  };
-
-  const handleSend = async (textToSend?: string) => {
-    const value = (textToSend ?? draft).trim();
-    if (!value || loading) return;
-
-    // Record prompt usage and reset check
-    recordPromptUsage(180);
-
-    const now = new Date();
-    const userTime = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-    const userMsg: Message = { role: "user", text: value, time: userTime };
-
-    const newHistory = [...messages, userMsg];
-    setMessages(newHistory);
-    setDraft("");
-    setLoading(true);
-
-    try {
-      const historyPayload = newHistory
-        .filter((m) => m.role === "user" || m.role === "sparky")
-        .map((m) => ({
-          role: m.role === "user" ? "user" : "bot",
-          content: m.text,
-        }));
-
-      const res = await fetch(getApiUrl("/analyze"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          query: value,
-          make: activeVeh ? activeVeh.make : "Generic",
-          model: activeVeh ? activeVeh.model : "Vehicle",
-          year: activeVeh ? activeVeh.year : 2022,
-          mileage: activeVeh ? activeVeh.mileage : 35000,
-          history: historyPayload.slice(0, -1),
-        }),
-      });
-
-      if (!res.ok) {
-        throw new Error(`Server returned ${res.status}`);
-      }
-
-      const data = await res.json();
-      const sparkyReply: Message = {
-        role: "sparky",
-        text: data.response || "Logged. Running diagnostic simulations for your vehicle.",
-        suggestions: data.suggestions && data.suggestions.length > 0 ? data.suggestions : undefined,
-        video_link: data.video_link,
-        video_label: data.video_label,
-      };
-
-      setMessages((prev) => [...prev, sparkyReply]);
-      setActiveDiagnosis(value);
-    } catch (err) {
-      setMessages((prev) => [
-        ...prev,
-        {
-          role: "sparky",
-          text: `Logged symptom: "${value}". Based on standard service bulletins for the ${activeVeh ? activeVeh.make + " " + activeVeh.model : "vehicle"}, let's inspect the sensor logs and mechanical components.`,
-          suggestions: ["Check brake & rotor wear", "Engine vibration under load", "Inspect exhaust heat shield"],
-        },
-      ]);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const lastSparky = [...messages].reverse().find((m) => m.role === "sparky");
-  const currentSuggestions = lastSparky && "suggestions" in lastSparky && lastSparky.suggestions ? lastSparky.suggestions : [];
+  const hydrated = useHydrated();
+  const vehicles = useVehicles();
+  const active = useActiveVehicle();
+  const [dialog, setDialog] = useState<"add" | "edit" | null>(null);
 
   return (
-    <AppShell active="/ai-mechanic">
-      <div className="bg-hud-pattern mx-auto flex max-w-7xl flex-col gap-gutter p-margin-mobile md:h-[calc(100vh-170px)] md:flex-row md:p-margin-desktop rounded-xl border border-line/50 overflow-hidden shadow-[inset_0_0_100px_rgba(0,0,0,0.8)]">
-        <section className="glass-panel border-r-0 rounded-r-none flex h-[calc(100vh-240px)] flex-col overflow-hidden md:h-full md:flex-[0_0_65%] bg-void/80">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-surface-container-low p-4">
-            <div className="flex items-center gap-3">
-              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-plasma/20 text-plasma shadow-[0_0_15px_rgba(33,118,255,0.3)]">
-                <Icon name="directions_car" className="text-2xl" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h1 className="font-display text-headline-sm text-text">
-                    {activeVeh ? `${activeVeh.year} ${activeVeh.make} ${activeVeh.model}` : "No Active Vehicle"}
-                  </h1>
-                  {activeVeh ? (
-                    <span className="rounded-sm border border-yellow-500/80 bg-yellow-400/90 px-2 py-0.5 font-terminal text-xs font-bold text-black">
-                      {activeVeh.plate}
-                    </span>
-                  ) : null}
-                </div>
-                <span className="font-terminal text-label-sm text-muted">
-                  {activeVeh ? `Odometer: ${activeVeh.mileage.toLocaleString()} mi` : "Select or add a vehicle to begin"}
-                </span>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2">
-              {/* Daily Token / Prompt Quota HUD */}
-              <div className="hidden items-center gap-1.5 rounded-full border border-plasma/40 bg-plasma/10 px-3 py-1 font-terminal text-xs text-plasma sm:inline-flex shadow-[0_0_10px_rgba(33,118,255,0.2)]">
-                <span className="h-2 w-2 rounded-full bg-plasma animate-pulse" />
-                <span>Today: <strong>{usage.promptsUsed}</strong> prompts • Resets in <strong>{countdown.formatted}</strong></span>
-              </div>
-
-              {vehicles.length > 1 ? (
-                <select
-                  value={activeVeh?.id || ""}
-                  onChange={(e) => handleSwitchVehicle(e.target.value)}
-                  className="rounded-lg border border-line bg-deep px-3 py-1.5 font-terminal text-label-sm text-text focus:border-plasma focus:outline-none"
-                >
-                  {vehicles.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.year} {v.make} {v.model} ({v.plate})
-                    </option>
-                  ))}
-                </select>
-              ) : null}
-
-              <button
-                onClick={() => setModalOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 font-terminal text-label-sm text-plasma hover:border-plasma hover:bg-surface-container"
-              >
-                <Icon name="add" className="text-xs" /> Add Vehicle
-              </button>
-
-              <div className="hidden items-center gap-1.5 rounded-full border border-safe/40 bg-safe/10 px-2.5 py-1 font-terminal text-label-sm text-safe sm:flex">
-                <span className="h-2 w-2 animate-pulse rounded-full bg-safe" />
-                <span>SPARKY ACTIVE</span>
-              </div>
-            </div>
-          </div>
-
-          <div className="flex flex-1 flex-col space-y-2 overflow-y-auto p-4 md:p-6 no-scrollbar">
-            {messages.map((m, i) => {
-              if (m.role === "system") {
-                return (
-                  <div
-                    key={i}
-                    className="w-full border-l-2 border-line/40 bg-surface-container-lowest/50 px-4 py-2 font-terminal text-xs tracking-wider text-muted shadow-[inset_0_0_20px_rgba(0,0,0,0.2)]"
-                  >
-                    {m.text}
-                  </div>
-                );
-              }
-              if (m.role === "user") {
-                return (
-                  <div key={i} className="w-full flex justify-end pb-4 pt-2">
-                    <div className="max-w-[75%] border-r-2 border-plasma/60 bg-plasma/5 px-4 py-3 text-right">
-                      <p className="text-body-md whitespace-pre-wrap text-text">{m.text}</p>
-                      <div className="mt-1 font-terminal text-[10px] tracking-widest text-plasma/60 uppercase">
-                        Operator · {m.time}
-                      </div>
-                    </div>
-                  </div>
-                );
-              }
-              return (
-                <div key={i} className="w-full flex justify-start pb-4 pt-2">
-                  <div className="max-w-[85%] border-l-2 border-ion/60 bg-ion/5 px-4 py-3 shadow-[inset_20px_0_40px_rgba(71,217,217,0.03)]">
-                    <div className="mb-2 flex items-center gap-2 font-terminal text-[10px] tracking-widest text-ion uppercase">
-                      <Icon name="smart_toy" className="text-sm" />
-                      <span>Autognosis Intelligence Core</span>
-                    </div>
-                    <p className="text-body-md whitespace-pre-wrap leading-relaxed text-text/90">{m.text}</p>
-
-                    {m.video_link ? (
-                      <div className="mt-4 inline-block border border-ion/30 bg-ion/10 p-1 rounded-sm">
-                        <a
-                          href={m.video_link}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="flex items-center gap-2 px-3 py-1.5 font-terminal text-xs text-ion transition-colors hover:bg-ion/20"
-                        >
-                          <Icon name="play_circle" className="text-base" /> {m.video_label || "Watch Reference"}
-                        </a>
-                      </div>
-                    ) : null}
-                  </div>
-                </div>
-              );
-            })}
-
-            {loading ? (
-              <div className="w-full flex justify-start pb-4 pt-2">
-                <div className="max-w-[85%] border-l-2 border-ion/40 bg-ion/5 px-4 py-3">
-                   <div className="flex items-center gap-3 font-terminal text-xs tracking-widest text-ion/70 uppercase">
-                     <Icon name="sync" className="animate-spin text-sm" />
-                     <span className="animate-pulse">Processing telemetry & vectors...</span>
-                   </div>
-                </div>
-              </div>
-            ) : null}
-          </div>
-
-          <div className="border-t border-line/50 bg-deep/80 p-4 backdrop-blur-md">
-            {currentSuggestions.length > 0 ? (
-              <div className="scrollbar-hide flex gap-2 overflow-x-auto pb-3">
-                {currentSuggestions.map((s) => (
-                  <button
-                    key={s}
-                    onClick={() => handleSend(s)}
-                    disabled={loading}
-                    className="border border-line bg-surface/50 px-3 py-1.5 font-terminal text-[11px] uppercase tracking-wider whitespace-nowrap text-muted transition-colors hover:border-ion hover:text-ion hover:bg-ion/10 active:scale-95 disabled:opacity-50 shadow-[0_0_10px_rgba(0,0,0,0.5)]"
-                  >
-                    [{s}]
-                  </button>
-                ))}
-              </div>
-            ) : null}
-            <div className="flex items-end gap-3">
-              <div className="flex flex-1 items-center border border-line bg-void/90 px-4 py-2 transition-all focus-within:border-plasma focus-within:shadow-[0_0_15px_rgba(33,118,255,0.2)]">
-                <span className="text-plasma/60 font-terminal text-sm mr-3">&gt;</span>
-                <textarea
-                  rows={1}
-                  value={draft}
-                  onChange={(e) => setDraft(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.shiftKey) {
-                      e.preventDefault();
-                      handleSend(draft);
-                    }
-                  }}
-                  placeholder="Enter diagnostic query, symptom, or request data..."
-                  className="h-10 w-full resize-none border-none bg-transparent py-2 font-terminal text-sm text-text placeholder-muted/50 focus:outline-none"
-                />
-                <button
-                  type="button"
-                  onClick={() => handleSend("Run full OBD2 system diagnostics scan")}
-                  className="p-2 text-muted transition-colors hover:text-plasma"
-                  title="Run Full Scan"
-                >
-                  <Icon name="troubleshoot" />
-                </button>
-              </div>
-              <button
-                onClick={() => handleSend(draft)}
-                disabled={loading || !draft.trim()}
-                aria-label="Send message"
-                className="plasma-pulse flex h-12 w-12 flex-shrink-0 items-center justify-center bg-plasma/20 border border-plasma/50 text-plasma transition-all disabled:opacity-40 hover:bg-plasma hover:text-void hover:border-plasma"
-              >
-                <Icon name="arrow_forward" />
-              </button>
-            </div>
-          </div>
-        </section>
-
-        <section className="glass-panel border-l-0 rounded-l-none flex h-[400px] flex-col p-6 md:h-full md:flex-[0_0_35%] bg-deep/90 shadow-[-10px_0_30px_rgba(0,0,0,0.5)] z-10">
-          <div className="mb-6 flex items-center justify-between border-b border-line pb-4">
-            <h2 className="font-display text-headline-sm text-text">Live Diagnostics</h2>
-            <Icon name="troubleshoot" className="text-plasma" />
-          </div>
-
-          {activeDiagnosis ? (
-            <div className="flex flex-1 flex-col justify-between">
-              <div className="space-y-4">
-                <div className="rounded-xl border border-plasma/30 bg-plasma/10 p-4">
-                  <div className="font-terminal text-label-sm text-plasma">ACTIVE QUERY</div>
-                  <div className="mt-1 font-display text-body-md text-text">{activeDiagnosis}</div>
-                </div>
-
-                <div className="space-y-2">
-                  <div className="font-terminal text-label-sm text-muted">MONITORED SUBSYSTEMS</div>
-                  <div className="flex items-center justify-between rounded-lg border border-line bg-surface p-2.5 font-terminal text-label-sm">
-                    <span className="flex items-center gap-2"><Icon name="speed" className="text-ion" /> Powertrain / ECU</span>
-                    <span className="text-safe">ONLINE</span>
-                  </div>
-                  <div className="flex items-center justify-between rounded-lg border border-line bg-surface p-2.5 font-terminal text-label-sm">
-                    <span className="flex items-center gap-2"><Icon name="warning" className="text-hazard" /> Braking System</span>
-                    <span className="text-hazard">INSPECT</span>
-                  </div>
-                  <div className="flex items-center justify-between rounded-lg border border-line bg-surface p-2.5 font-terminal text-label-sm">
-                    <span className="flex items-center gap-2"><Icon name="shield" className="text-safe" /> Exhaust / Emissions</span>
-                    <span className="text-safe">NORMAL</span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="rounded-xl border border-line bg-surface-container p-4">
-                <div className="flex items-center justify-between">
-                  <span className="font-terminal text-label-sm text-muted">Fleet Health Index</span>
-                  <span className="font-display text-headline-sm text-safe">87%</span>
-                </div>
-              </div>
-            </div>
-          ) : (
-            <div className="flex flex-1 flex-col items-center justify-center opacity-70">
-              <Icon name="settings_ethernet" className="mb-4 animate-pulse text-6xl text-ion" />
-              <p className="font-terminal text-terminal tracking-widest text-ion">
-                AWAITING DIAGNOSIS...
-              </p>
-              <p className="mt-2 text-center text-body-sm text-muted">
-                Describe symptoms or click a suggestion below to begin AI fault analysis.
-              </p>
-            </div>
-          )}
-        </section>
+    <AppShell>
+      <div className="mx-auto max-w-7xl px-margin-mobile md:px-margin-desktop">
+        {!hydrated ? null : !active ? (
+          <NoVehicles onAdd={() => setDialog("add")} />
+        ) : (
+          <Workspace
+            key={active.id}
+            vehicle={active}
+            vehicles={vehicles}
+            onAdd={() => setDialog("add")}
+            onEdit={() => setDialog("edit")}
+          />
+        )}
       </div>
-
-      <VehicleModal
-        isOpen={modalOpen}
-        onClose={() => setModalOpen(false)}
-        onVehicleAdded={(newVeh) => {
-          handleSwitchVehicle(newVeh.id);
-        }}
+      <VehicleDialog
+        open={dialog !== null}
+        onOpenChange={(open) => !open && setDialog(null)}
+        vehicle={dialog === "edit" ? active : null}
       />
     </AppShell>
   );
 }
 
+function NoVehicles({ onAdd }: { onAdd: () => void }) {
+  return (
+    <div className="glass-panel mx-auto mt-10 flex max-w-xl flex-col items-center p-10 text-center">
+      <div className="mb-5 flex h-16 w-16 items-center justify-center rounded-2xl border border-plasma/30 bg-plasma/10 text-plasma shadow-[0_0_30px_rgba(255,154,31,0.2)]">
+        <Icon name="smart_toy" className="h-8 w-8" />
+      </div>
+      <h1 className="font-display text-headline-sm text-text">Which car are we looking at?</h1>
+      <p className="mt-2 text-body-md text-muted">
+        Sparky tailors every answer to the year, model, mileage and service history of your vehicle.
+        Register one to start, or explore with the demo fleet.
+      </p>
+      <div className="mt-6 flex flex-wrap justify-center gap-3">
+        <button onClick={onAdd} className="btn btn-primary">
+          <Icon name="add" className="h-4 w-4" /> Register a vehicle
+        </button>
+        <button onClick={() => setDemoMode(true)} className="btn btn-ghost">
+          Load the demo fleet
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function Workspace({
+  vehicle,
+  vehicles,
+  onAdd,
+  onEdit,
+}: {
+  vehicle: Vehicle;
+  vehicles: Vehicle[];
+  onAdd: () => void;
+  onEdit: () => void;
+}) {
+  const prefs = usePreferences();
+  const thread = useThread(vehicle.id);
+  const records = useRecords(vehicle.id);
+  const { pending, failed } = useSparkyState();
+  const [panel, setPanel] = useState<"diagnosis" | "service">("diagnosis");
+  const [confirmClear, setConfirmClear] = useState(false);
+  const assessment = assessVehicle(vehicle);
+  const latest = latestTriage(thread);
+
+  return (
+    <div className="grid gap-gutter lg:h-[calc(100dvh-12rem)] lg:min-h-[560px] lg:grid-cols-[minmax(0,1fr)_380px]">
+      {/* ── Conversation ─────────────────────────────────────────── */}
+      <section
+        aria-label="Conversation with Sparky"
+        className="glass-panel flex h-[calc(100dvh-13rem)] min-h-[520px] flex-col overflow-hidden bg-void/70 lg:h-auto lg:min-h-0"
+      >
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-surface-container-low/80 px-4 py-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-plasma/15 text-plasma">
+              <Icon name="directions_car" className="h-5 w-5" />
+            </div>
+            <div className="min-w-0">
+              <label htmlFor="vehicle-switch" className="sr-only">
+                Vehicle
+              </label>
+              <div className="relative">
+                <select
+                  id="vehicle-switch"
+                  value={vehicle.id}
+                  onChange={(e) => setActiveVehicleId(e.target.value)}
+                  className="max-w-full cursor-pointer appearance-none truncate rounded-md bg-transparent py-0.5 pr-6 font-display text-lg font-semibold text-text hover:text-plasma focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-plasma/60"
+                >
+                  {vehicles.map((v) => (
+                    <option key={v.id} value={v.id} className="bg-deep text-base">
+                      {vehicleName(v)} · {v.plate}
+                    </option>
+                  ))}
+                </select>
+                <Icon
+                  name="expand"
+                  className="pointer-events-none absolute top-1/2 right-0 h-4 w-4 -translate-y-1/2 text-muted"
+                />
+              </div>
+              <div className="flex flex-wrap items-center gap-x-2 font-terminal text-[11px] text-muted">
+                <span className="rounded-sm bg-yellow-400 px-1.5 font-bold text-black">
+                  {vehicle.plate}
+                </span>
+                <span>{formatDistance(vehicle.mileage, prefs.distanceUnit)}</span>
+                <span>· {records.length} service records</span>
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-1">
+            <IconButton
+              icon="new_chat"
+              label="New conversation"
+              onClick={() => setConfirmClear(true)}
+              disabled={thread.length === 0}
+            />
+            <IconButton icon="edit" label="Edit vehicle" onClick={onEdit} />
+            <IconButton icon="add" label="Add vehicle" onClick={onAdd} />
+          </div>
+        </header>
+
+        <Conversation
+          vehicle={vehicle}
+          thread={thread}
+          recordCount={records.length}
+          hasWarranty={hasActiveWarranty(records)}
+        />
+
+        <Composer
+          vehicle={vehicle}
+          suggestions={lastSuggestions(thread)}
+          busy={Boolean(pending[vehicle.id])}
+          failed={Boolean(failed[vehicle.id])}
+        />
+      </section>
+
+      {/* ── Diagnosis and service history ────────────────────────── */}
+      <aside className="glass-panel flex min-h-[420px] flex-col overflow-hidden bg-deep/90 lg:min-h-0">
+        <div
+          role="tablist"
+          aria-label="Vehicle panels"
+          className="grid grid-cols-2 border-b border-line"
+        >
+          {(
+            [
+              ["diagnosis", "Diagnosis", "troubleshoot"],
+              ["service", `Service log (${records.length})`, "history"],
+            ] as const
+          ).map(([id, label, icon]) => (
+            <button
+              key={id}
+              role="tab"
+              aria-selected={panel === id}
+              onClick={() => setPanel(id)}
+              className={cn(
+                "flex items-center justify-center gap-2 py-3 font-terminal text-xs tracking-wide uppercase transition-colors",
+                panel === id
+                  ? "border-b-2 border-plasma text-plasma"
+                  : "border-b-2 border-transparent text-muted hover:text-text",
+              )}
+            >
+              <Icon name={icon} className="h-4 w-4" />
+              {label}
+            </button>
+          ))}
+        </div>
+        <div className="flex-1 overflow-y-auto p-5" role="tabpanel">
+          {panel === "service" ? (
+            <ServiceLog vehicle={vehicle} />
+          ) : (
+            <div className="space-y-5">
+              <VehicleStatus vehicle={vehicle} assessment={assessment} />
+              {latest ? (
+                <TriagePanel triage={latest.triage} at={latest.at} market={prefs.market} />
+              ) : (
+                <AwaitingSymptom />
+              )}
+            </div>
+          )}
+        </div>
+      </aside>
+
+      <ConfirmDialog
+        open={confirmClear}
+        onOpenChange={setConfirmClear}
+        title="Start a new conversation?"
+        description={`This clears the conversation about your ${vehicleName(vehicle)}. Its service log and latest diagnosis are kept.`}
+        confirmLabel="Clear conversation"
+        onConfirm={() => {
+          clearThread(vehicle.id);
+          dismissFailure(vehicle.id);
+        }}
+      />
+    </div>
+  );
+}
+
+function IconButton({
+  icon,
+  label,
+  onClick,
+  disabled,
+}: {
+  icon: string;
+  label: string;
+  onClick: () => void;
+  disabled?: boolean;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      disabled={disabled}
+      aria-label={label}
+      title={label}
+      className="rounded-lg p-2 text-muted transition-colors hover:bg-surface-container hover:text-ion disabled:pointer-events-none disabled:opacity-35"
+    >
+      <Icon name={icon} className="h-[18px] w-[18px]" />
+    </button>
+  );
+}
+
+function lastSuggestions(thread: ChatMessage[]): string[] {
+  const last = thread[thread.length - 1];
+  return last?.role === "assistant" ? (last.suggestions ?? []) : [];
+}
+
+function VehicleStatus({
+  vehicle,
+  assessment,
+}: {
+  vehicle: Vehicle;
+  assessment: ReturnType<typeof assessVehicle>;
+}) {
+  const open = vehicle.lastDiagnosis;
+  return (
+    <div className="rounded-xl border border-line bg-surface/50 p-4">
+      <div className="flex items-center gap-4">
+        <HealthRing value={assessment.health} status={assessment.status} size={60} />
+        <div className="min-w-0 flex-1">
+          <div className="font-terminal text-[11px] tracking-widest text-muted uppercase">
+            Vehicle health
+          </div>
+          <StatusPill status={assessment.status} label={assessment.label} className="mt-1.5" />
+        </div>
+      </div>
+      {open || vehicle.notes ? (
+        <div className="mt-3 border-t border-line/70 pt-3">
+          <div className="flex items-center justify-between gap-2 font-terminal text-[11px] text-muted">
+            <span className="tracking-widest uppercase">{open ? "Open problem" : "Reported"}</span>
+            {open ? <span>{timeAgo(open.at)}</span> : null}
+          </div>
+          <p className="mt-1.5 text-sm text-text/90">{open ? open.summary : vehicle.notes}</p>
+          <div className="mt-2.5 flex items-center justify-between gap-2">
+            {open ? <SeverityBadge severity={open.severity} /> : <span />}
+            <MarkFixedButton vehicle={vehicle} />
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function AwaitingSymptom() {
+  return (
+    <div className="rounded-xl border border-dashed border-ion/30 bg-ion/5 p-5 text-center">
+      <Icon name="troubleshoot" className="mx-auto mb-2 h-7 w-7 text-ion" />
+      <p className="font-terminal text-xs tracking-widest text-ion uppercase">Awaiting a symptom</p>
+      <p className="mt-2 text-xs leading-relaxed text-muted">
+        Describe what the car is doing. Sparky's assessment appears here: how urgent it is, whether
+        it's safe to drive, the likely causes and what the repair should cost.
+      </p>
+    </div>
+  );
+}
+
+// ── Messages ────────────────────────────────────────────────────────────────
+
+function Conversation({
+  vehicle,
+  thread,
+  recordCount,
+  hasWarranty,
+}: {
+  vehicle: Vehicle;
+  thread: ChatMessage[];
+  recordCount: number;
+  hasWarranty: boolean;
+}) {
+  const { pending, failed } = useSparkyState();
+  const waiting = pending[vehicle.id];
+  const failure = failed[vehicle.id];
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  // Follow the conversation while the reader is at the end of it, and leave
+  // them alone once they scroll up to reread something.
+  const pinned = useRef(true);
+
+  useEffect(() => {
+    const scroller = scrollerRef.current;
+    const content = contentRef.current;
+    if (!scroller || !content) return;
+    const toBottom = () => {
+      if (pinned.current) scroller.scrollTop = scroller.scrollHeight;
+    };
+    // Only the reader scrolling up unpins. A smooth programmatic scroll passes
+    // through positions short of the end, and must not count as leaving it.
+    let lastTop = scroller.scrollTop;
+    const onScroll = () => {
+      const top = scroller.scrollTop;
+      if (top < lastTop - 2) pinned.current = false;
+      if (scroller.scrollHeight - top - scroller.clientHeight < 48) pinned.current = true;
+      lastTop = top;
+    };
+    // Late reflows (web fonts, the composer growing) change either box.
+    const observer = new ResizeObserver(toBottom);
+    observer.observe(scroller);
+    observer.observe(content);
+    scroller.addEventListener("scroll", onScroll, { passive: true });
+    toBottom();
+    return () => {
+      observer.disconnect();
+      scroller.removeEventListener("scroll", onScroll);
+    };
+  }, []);
+
+  // A new message, the thinking indicator or an error always brings the end
+  // into view. Scroll the conversation itself, never the page. Skipped on
+  // mount: a smooth scroll aimed at the first layout would land short once
+  // late reflows have moved the end, undoing the observer's jump.
+  const mounted = useRef(false);
+  useEffect(() => {
+    if (!mounted.current) {
+      mounted.current = true;
+      return;
+    }
+    pinned.current = true;
+    const scroller = scrollerRef.current;
+    scroller?.scrollTo({ top: scroller.scrollHeight, behavior: "smooth" });
+  }, [thread.length, waiting, failure]);
+
+  return (
+    <div
+      ref={scrollerRef}
+      className="flex-1 overflow-y-auto px-4 py-5 md:px-6"
+      aria-live="polite"
+      aria-relevant="additions"
+    >
+      <div ref={contentRef} className="space-y-5">
+        <SparkyBubble>
+          <MessageText text={greeting(vehicle, recordCount)} />
+          {thread.length === 0 ? (
+            <div className="mt-4 grid gap-2 sm:grid-cols-2">
+              {starterPrompts(vehicle, recordCount, hasWarranty).map((p) => (
+                <button
+                  key={p.label}
+                  onClick={() => void ask(vehicle, p.prompt)}
+                  disabled={Boolean(waiting)}
+                  className="group flex items-center justify-between gap-2 rounded-lg border border-line bg-surface/60 px-3 py-2.5 text-left text-sm text-text/90 transition-colors hover:border-ion hover:text-ion disabled:opacity-70"
+                >
+                  {p.label}
+                  <Icon
+                    name="arrow_forward"
+                    className="h-4 w-4 shrink-0 text-muted group-hover:text-ion"
+                  />
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </SparkyBubble>
+
+        {thread.map((m) =>
+          m.role === "user" ? (
+            <UserBubble key={m.id} message={m} />
+          ) : (
+            <AnswerBubble key={m.id} message={m} />
+          ),
+        )}
+
+        {waiting ? <Thinking since={waiting.startedAt} /> : null}
+
+        {failure && !waiting ? (
+          <FailureNotice
+            failure={failure}
+            onRetry={() => void ask(vehicle, failure.question, { retry: true })}
+            onDismiss={() => dismissFailure(vehicle.id)}
+          />
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function SparkyBubble({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex gap-3 animate-in fade-in-0 slide-in-from-bottom-2 duration-300">
+      <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-ion/40 bg-ion/10 text-ion">
+        <Icon name="smart_toy" className="h-4 w-4" />
+      </div>
+      <div className="min-w-0 max-w-[92%] flex-1 md:max-w-[85%]">
+        <div className="mb-1.5 font-terminal text-[10px] tracking-widest text-ion uppercase">
+          Sparky
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function AnswerBubble({ message }: { message: ChatMessage }) {
+  return (
+    <SparkyBubble>
+      {message.triage ? (
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <SeverityBadge severity={message.triage.severity} />
+          <span className="text-xs text-muted">{message.triage.summary}</span>
+        </div>
+      ) : null}
+      <MessageText text={message.text} />
+      {message.sources && message.sources.length > 0 ? (
+        <div className="mt-3 border-t border-line/60 pt-2.5">
+          <div className="mb-1.5 font-terminal text-[10px] tracking-widest text-muted uppercase">
+            Sources checked
+          </div>
+          <ul className="space-y-1">
+            {message.sources.map((s) => (
+              <li key={s.url}>
+                <a
+                  href={s.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex max-w-full items-center gap-1.5 text-xs text-ion/90 hover:text-ion hover:underline"
+                >
+                  <Icon name="open_in_new" className="h-3 w-3 shrink-0" />
+                  <span className="truncate">{s.title}</span>
+                  <span className="shrink-0 text-muted">{hostOf(s.url)}</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      <div className="mt-1.5 font-terminal text-[10px] text-muted/70">
+        {new Date(message.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+      </div>
+    </SparkyBubble>
+  );
+}
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return "";
+  }
+}
+
+function UserBubble({ message }: { message: ChatMessage }) {
+  return (
+    <div className="flex justify-end animate-in fade-in-0 slide-in-from-bottom-2 duration-300">
+      <div className="max-w-[85%] rounded-2xl rounded-br-sm border border-plasma/40 bg-plasma/10 px-4 py-2.5">
+        <p className="text-[15px] whitespace-pre-wrap text-text">{message.text}</p>
+        <div className="mt-1 text-right font-terminal text-[10px] text-plasma/60">
+          {new Date(message.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Thinking({ since }: { since: number }) {
+  const now = useNow(1000);
+  const seconds = Math.max(0, Math.round((now - since) / 1000));
+  return (
+    <SparkyBubble>
+      <div className="flex items-center gap-3 font-terminal text-xs text-ion/80">
+        <span className="flex gap-1" aria-hidden="true">
+          <span className="thinking-dot" />
+          <span className="thinking-dot" />
+          <span className="thinking-dot" />
+        </span>
+        <span>{seconds < 6 ? "Working through it" : "Checking recalls and repair data"}</span>
+        <span className="text-muted">{seconds}s</span>
+      </div>
+    </SparkyBubble>
+  );
+}
+
+// ── Composer ────────────────────────────────────────────────────────────────
+
+function Composer({
+  vehicle,
+  suggestions,
+  busy,
+  failed,
+}: {
+  vehicle: Vehicle;
+  suggestions: string[];
+  busy: boolean;
+  failed: boolean;
+}) {
+  const [draft, setDraft] = useState("");
+  const plan = usePlan();
+  const quota = useQuota();
+  const now = useNow(1000);
+  const left = questionsLeft(quota);
+  const outOfQuestions = left === 0;
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  const send = (text: string) => {
+    const value = text.trim();
+    if (!value || busy || outOfQuestions) return;
+    setDraft("");
+    void ask(vehicle, value);
+  };
+
+  // Grow with the text, up to about six lines.
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+  }, [draft]);
+
+  const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      send(draft);
+    }
+  };
+
+  return (
+    <div className="border-t border-line bg-deep/80 px-4 pt-3 pb-3 backdrop-blur-md">
+      {suggestions.length > 0 && !failed ? (
+        <div className="no-scrollbar -mx-1 mb-2.5 flex gap-2 overflow-x-auto px-1">
+          {suggestions.map((s) => (
+            <button
+              key={s}
+              onClick={() => send(s)}
+              disabled={busy || outOfQuestions}
+              className="shrink-0 rounded-full border border-line bg-surface/60 px-3 py-1.5 text-xs whitespace-nowrap text-muted transition-colors hover:border-ion hover:text-ion disabled:opacity-50"
+            >
+              {s}
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      <div className="flex items-end gap-2 rounded-xl border border-line bg-void/90 p-1.5 pl-3 transition-[border-color,box-shadow] focus-within:border-plasma focus-within:shadow-[0_0_15px_rgba(255,154,31,0.2)]">
+        <label htmlFor="sparky-input" className="sr-only">
+          Ask Sparky
+        </label>
+        <textarea
+          id="sparky-input"
+          ref={textareaRef}
+          rows={1}
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={onKeyDown}
+          maxLength={2000}
+          disabled={outOfQuestions}
+          placeholder={
+            outOfQuestions
+              ? "You've used today's questions"
+              : `Describe a symptom or fault code for your ${vehicle.make}…`
+          }
+          className="max-h-40 min-h-[40px] flex-1 resize-none bg-transparent py-2 text-[15px] text-text placeholder:text-muted/60 focus:outline-none disabled:cursor-not-allowed"
+        />
+        <button
+          onClick={() => send(draft)}
+          disabled={busy || outOfQuestions || !draft.trim()}
+          aria-label="Send"
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-plasma text-on-primary shadow-[0_0_15px_rgba(255,154,31,0.4)] transition-shadow hover:shadow-[0_0_25px_rgba(255,154,31,0.7)] disabled:bg-surface-container-high disabled:text-muted disabled:shadow-none"
+        >
+          <Icon name={busy ? "sync" : "send"} className={cn("h-5 w-5", busy && "animate-spin")} />
+        </button>
+      </div>
+
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 font-terminal text-[11px] text-muted">
+        <span>
+          {left === null ? (
+            <>Unlimited questions on {plan.name}</>
+          ) : (
+            <>
+              <span className={cn(left <= 3 ? "text-hazard" : "text-text")}>{left}</span> of{" "}
+              {quota.limit} questions left today · resets in{" "}
+              {formatCountdown(
+                quota.resetsAt ? Math.max(0, quota.resetsAt - now) : msUntilReset(now),
+              )}
+              {outOfQuestions ? (
+                <>
+                  {" "}
+                  ·{" "}
+                  <Link to="/billing" className="text-plasma hover:underline">
+                    Upgrade
+                  </Link>
+                </>
+              ) : null}
+            </>
+          )}
+        </span>
+        <span className="hidden sm:inline">Enter to send · Shift+Enter for a new line</span>
+      </div>
+    </div>
+  );
+}

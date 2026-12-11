@@ -5,35 +5,37 @@
 @custom-variant dark (&:is(.dark *));
 
 /*
- * Autognosis design system — cyberpunk mission-control HUD.
- * All colors, fonts and effects are declared here as tokens.
+ * Autognosis design system — workshop instrument cluster / service manual.
+ * Warm-black graphite panels, gauge-amber primary, bone-white print, hairline
+ * rules, square corners and condensed signage type. Token names (plasma, ion,
+ * void ...) are kept so components inherit the look; values are what changed.
  */
 
 @theme {
-  --color-void: #08090c;
-  --color-deep: #11141b;
-  --color-surface: #10131b;
-  --color-surface-container-lowest: #0b0e16;
-  --color-surface-container-low: #191b23;
-  --color-surface-container: #1d1f28;
-  --color-surface-container-high: #272a32;
-  --color-surface-container-highest: #32353d;
-  --color-line: #2f3647;
-  --color-muted: #7a8499;
-  --color-text: #f4f5f7;
-  --color-plasma: #2176ff;
-  --color-ion: #47d9d9;
-  --color-hazard: #ffae00;
-  --color-critical: #ff4d1a;
-  --color-safe: #4dff91;
-  --color-glass: rgba(22, 28, 41, 0.55);
-  --color-on-primary: #002d6f;
-  --color-on-secondary: #003737;
-  --color-primary-container: #568dff;
+  --color-void: #0d0c0a;
+  --color-deep: #151310;
+  --color-surface: #131110;
+  --color-surface-container-lowest: #0f0e0c;
+  --color-surface-container-low: #1a1815;
+  --color-surface-container: #1f1c18;
+  --color-surface-container-high: #292520;
+  --color-surface-container-highest: #34302a;
+  --color-line: #3a352d;
+  --color-muted: #a39a89;
+  --color-text: #f1ebdd;
+  --color-plasma: #ff9a1f;
+  --color-ion: #9ad8c8;
+  --color-hazard: #ffd23f;
+  --color-critical: #ff4a3a;
+  --color-safe: #6fe08c;
+  --color-glass: rgba(21, 19, 16, 0.92);
+  --color-on-primary: #1a0e00;
+  --color-on-secondary: #06201a;
+  --color-primary-container: #ffb255;
 
-  --font-display: "Space Grotesk", sans-serif;
-  --font-body: "Inter", sans-serif;
-  --font-terminal: "JetBrains Mono", monospace;
+  --font-display: "Barlow Condensed", "Arial Narrow", sans-serif;
+  --font-body: "IBM Plex Sans", system-ui, sans-serif;
+  --font-terminal: "IBM Plex Mono", ui-monospace, monospace;
 
   --text-headline-lg: 48px;
   --text-headline-lg--line-height: 1.1;
@@ -75,10 +77,10 @@
   @keyframes pulse-glow {
     0%,
     100% {
-      box-shadow: 0 0 15px rgba(33, 118, 255, 0.4);
+      box-shadow: 0 0 15px rgba(255, 154, 31, 0.4);
     }
     50% {
-      box-shadow: 0 0 30px rgba(33, 118, 255, 0.8);
+      box-shadow: 0 0 30px rgba(255, 154, 31, 0.8);
     }
   }
 
@@ -94,10 +96,12 @@
 }
 
 @theme inline {
-  --radius-sm: 0.25rem;
-  --radius-md: 0.375rem;
-  --radius-lg: 0.5rem;
-  --radius-xl: 0.75rem;
+  --radius-sm: 2px;
+  --radius-md: 3px;
+  --radius-lg: 4px;
+  --radius-xl: 6px;
+  --radius-2xl: 8px;
+  --radius-3xl: 10px;
   --color-background: var(--color-void);
   --color-foreground: var(--color-text);
   --color-border: var(--color-line);
@@ -122,6 +126,36 @@
 
   html {
     scroll-behavior: smooth;
+    color-scheme: dark;
+    -webkit-tap-highlight-color: transparent;
+    background-color: var(--color-void);
+  }
+
+  a,
+  button,
+  [role="button"] {
+    touch-action: manipulation;
+  }
+
+  h1,
+  h2 {
+    text-wrap: balance;
+    text-transform: uppercase;
+    letter-spacing: 0.02em;
+  }
+
+  h3,
+  p {
+    text-wrap: pretty;
+  }
+
+  select {
+    background-color: var(--color-deep);
+    color: var(--color-text);
+  }
+
+  [id] {
+    scroll-margin-top: 5rem;
   }
 
   body {
@@ -133,55 +167,95 @@
 
   ::selection {
     background-color: var(--color-plasma);
-    color: #fff;
+    color: var(--color-on-primary);
   }
 }
 
 @utility glass-panel {
-  background-color: var(--color-glass);
-  backdrop-filter: blur(20px);
+  position: relative;
+  background-color: var(--color-surface-container-low);
   border: 1px solid var(--color-line);
-  border-radius: 0.75rem;
+  border-radius: 4px;
+  /* Layered surface: soft top sheen, hairline inner highlight, ambient shadow. */
+  box-shadow:
+    inset 0 1px 0 rgba(255, 240, 210, 0.06),
+    inset 0 0 0 1px rgba(255, 240, 210, 0.015),
+    0 1px 2px rgba(0, 0, 0, 0.5),
+    0 14px 30px -18px rgba(0, 0, 0, 0.75);
+  transition:
+    border-color 250ms ease,
+    box-shadow 250ms ease;
+  /* Service-manual corner registration ticks. */
+  background-image:
+    linear-gradient(var(--color-plasma), var(--color-plasma)),
+    linear-gradient(var(--color-plasma), var(--color-plasma)),
+    linear-gradient(var(--color-plasma), var(--color-plasma)),
+    linear-gradient(var(--color-plasma), var(--color-plasma)),
+    linear-gradient(180deg, rgba(255, 240, 210, 0.04), transparent 45%);
+  background-size:
+    10px 2px,
+    2px 10px,
+    10px 2px,
+    2px 10px,
+    100% 100%;
+  background-position:
+    top left,
+    top left,
+    bottom right,
+    bottom right,
+    top left;
+  background-repeat: no-repeat;
+}
+
+@utility hazard-stripe {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    var(--color-hazard) 0 8px,
+    var(--color-void) 8px 16px
+  );
 }
 
 @utility bg-grid {
   background-image:
-    linear-gradient(rgba(47, 54, 71, 0.2) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(47, 54, 71, 0.2) 1px, transparent 1px);
-  background-size: 40px 40px;
+    linear-gradient(rgba(163, 154, 137, 0.14) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(163, 154, 137, 0.14) 1px, transparent 1px);
+  background-size: 32px 32px;
 }
 
 @utility bg-hero-glow {
   background-image: radial-gradient(
     circle at 50% 50%,
-    rgba(33, 118, 255, 0.15) 0%,
+    rgba(255, 154, 31, 0.15) 0%,
     transparent 60%
   );
 }
 
 @utility bg-hud-pattern {
   background-color: var(--color-void);
-  background-image: 
-    radial-gradient(circle at center, rgba(33, 118, 255, 0.05) 0%, transparent 70%),
-    linear-gradient(rgba(47, 54, 71, 0.1) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(47, 54, 71, 0.1) 1px, transparent 1px);
-  background-size: 100% 100%, 30px 30px, 30px 30px;
-  background-position: center center, center center, center center;
+  background-image:
+    radial-gradient(circle at center, rgba(255, 154, 31, 0.04) 0%, transparent 70%),
+    linear-gradient(rgba(163, 154, 137, 0.07) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(163, 154, 137, 0.07) 1px, transparent 1px);
+  background-size:
+    100% 100%,
+    30px 30px,
+    30px 30px;
+  background-position:
+    center center,
+    center center,
+    center center;
 }
 
 @utility text-gradient {
-  background: linear-gradient(to right, var(--color-plasma), var(--color-ion));
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
+  color: var(--color-plasma);
 }
 
 @utility plasma-pulse {
-  box-shadow: 0 0 15px rgba(33, 118, 255, 0.4);
+  box-shadow: 0 0 15px rgba(255, 154, 31, 0.4);
   transition: box-shadow 0.3s ease;
 
   &:hover {
-    box-shadow: 0 0 30px rgba(33, 118, 255, 0.8);
+    box-shadow: 0 0 30px rgba(255, 154, 31, 0.8);
   }
 }
 
@@ -223,18 +297,275 @@
   }
 }
 
-.material-symbols-outlined {
-  font-family: "Material Symbols Outlined";
-  font-weight: normal;
-  font-style: normal;
-  line-height: 1;
-  letter-spacing: normal;
-  text-transform: none;
+/* ── Motion ──────────────────────────────────────────────────── */
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+
+@keyframes shimmer {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+/* Whole-page entrance on route change. */
+.page-enter {
+  animation: rise 360ms cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+
+/* Children reveal one after another. */
+.stagger > * {
+  animation: rise 460ms cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+.stagger > :nth-child(2) {
+  animation-delay: 70ms;
+}
+.stagger > :nth-child(3) {
+  animation-delay: 140ms;
+}
+.stagger > :nth-child(4) {
+  animation-delay: 210ms;
+}
+.stagger > :nth-child(5) {
+  animation-delay: 280ms;
+}
+.stagger > :nth-child(6) {
+  animation-delay: 350ms;
+}
+.stagger > :nth-child(n + 7) {
+  animation-delay: 420ms;
+}
+
+/* Loading placeholder with a moving highlight (transform only). */
+.skeleton {
+  position: relative;
+  overflow: hidden;
+  border-radius: 3px;
+  background-color: var(--color-surface-container-low);
+}
+.skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgba(255, 240, 210, 0.07), transparent);
+  animation: shimmer 1.4s infinite;
+}
+
+/* Panels that open and close without a jump: grid rows animate 0fr to 1fr. */
+.expand {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 280ms cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+.expand[data-open="true"] {
+  grid-template-rows: 1fr;
+}
+.expand > * {
+  overflow: hidden;
+  min-height: 0;
+}
+
+/* Cards and rows that can be lifted and pressed. */
+.lift {
+  transition:
+    transform 220ms cubic-bezier(0.22, 0.61, 0.36, 1),
+    box-shadow 220ms ease,
+    border-color 200ms ease;
+}
+.lift:hover {
+  transform: translateY(-2px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 240, 210, 0.08),
+    0 18px 34px -16px rgba(0, 0, 0, 0.85),
+    0 0 0 1px rgba(255, 154, 31, 0.18);
+}
+.lift:active {
+  transform: translateY(0) scale(0.995);
+}
+
+/* Frosted overlays: dialogs, popovers. */
+.glass-float {
+  background-color: rgba(21, 19, 16, 0.82);
+  backdrop-filter: blur(18px) saturate(1.2);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 240, 210, 0.08),
+    0 24px 60px -12px rgba(0, 0, 0, 0.8),
+    0 0 0 1px rgba(255, 154, 31, 0.12);
+}
+
+/* ── Shared controls ─────────────────────────────────────────── */
+@utility field {
+  width: 100%;
+  border-radius: 3px;
+  border: 1px solid var(--color-line);
+  background-color: var(--color-deep);
+  padding: 0.55rem 0.85rem;
+  color: var(--color-text);
+  font-size: 14px;
+  transition:
+    border-color 150ms ease,
+    box-shadow 150ms ease;
+
+  &::placeholder {
+    color: color-mix(in srgb, var(--color-muted) 70%, transparent);
+  }
+  &:focus {
+    outline: none;
+    border-color: var(--color-plasma);
+    box-shadow: 0 0 0 3px rgba(255, 154, 31, 0.18);
+  }
+  &[aria-invalid="true"] {
+    border-color: var(--color-critical);
+  }
+}
+
+@utility field-label {
+  display: block;
+  margin-bottom: 0.35rem;
+  font-family: var(--font-terminal);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-muted);
+}
+
+@utility btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border-radius: 3px;
+  min-height: 2.25rem;
+  text-transform: uppercase;
+  padding: 0.55rem 1rem;
+  font-family: var(--font-terminal);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease,
+    box-shadow 200ms ease,
+    transform 140ms cubic-bezier(0.22, 0.61, 0.36, 1);
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    transform: translateY(-1px);
+  }
+  &:active:not(:disabled) {
+    transform: translateY(0) scale(0.97);
+  }
+  /* Disabled stays readable (WCAG AA): own colours instead of faded opacity. */
+  &:disabled {
+    cursor: not-allowed;
+    border: 1px solid var(--color-line);
+    background-color: var(--color-surface-container-high);
+    background-image: none;
+    color: #c4baa6;
+    box-shadow: none;
+  }
+  &:focus-visible {
+    outline: 2px solid var(--color-plasma);
+    outline-offset: 2px;
+  }
+}
+
+@utility btn-primary {
+  background-color: var(--color-plasma);
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.22), transparent 55%);
+  color: var(--color-on-primary);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.3),
+    0 4px 12px -4px rgba(255, 154, 31, 0.45);
+
+  &:hover:not(:disabled) {
+    background-color: var(--color-primary-container);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.35),
+      0 0 0 3px rgba(255, 154, 31, 0.25),
+      0 6px 16px -4px rgba(255, 154, 31, 0.55);
+  }
+}
+
+@utility btn-ghost {
+  border: 1px solid var(--color-line);
+  background-color: color-mix(in srgb, var(--color-surface) 70%, transparent);
+  color: var(--color-muted);
+
+  &:hover:not(:disabled) {
+    border-color: var(--color-ion);
+    color: var(--color-ion);
+  }
+}
+
+@utility btn-danger {
+  border: 1px solid color-mix(in srgb, var(--color-critical) 60%, transparent);
+  background-color: color-mix(in srgb, var(--color-critical) 10%, transparent);
+  color: var(--color-critical);
+
+  &:hover:not(:disabled) {
+    background-color: color-mix(in srgb, var(--color-critical) 20%, transparent);
+  }
+}
+
+/* Visible keyboard focus and slim scrollbars, in the HUD's own colours. */
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--color-plasma);
+    outline-offset: 2px;
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-line) transparent;
+  }
+}
+
+/* ── Sparky "thinking" dots ─────────────────────────────────── */
+@keyframes thinking {
+  0%,
+  80%,
+  100% {
+    opacity: 0.25;
+    transform: translateY(0);
+  }
+  40% {
+    opacity: 1;
+    transform: translateY(-3px);
+  }
+}
+
+.thinking-dot {
   display: inline-block;
-  white-space: nowrap;
-  word-wrap: normal;
-  direction: ltr;
-  font-variation-settings: "FILL" 0;
-  -webkit-font-feature-settings: "liga";
-  -webkit-font-smoothing: antialiased;
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--color-ion);
+  animation: thinking 1.2s infinite ease-in-out;
+}
+.thinking-dot:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.thinking-dot:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .lift:hover,
+  .btn:hover:not(:disabled) {
+    transform: none;
+  }
 }

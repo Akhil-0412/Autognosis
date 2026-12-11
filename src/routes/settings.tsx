@@ -1,317 +1,358 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { useState, useEffect } from "react";
-import { useUser, UserProfile } from "@clerk/clerk-react";
+import { SignInButton, useClerk, useUser } from "@clerk/clerk-react";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useRef, useState, type ReactNode } from "react";
+import { toast } from "sonner";
+
 import { AppShell } from "@/components/AppShell";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Icon } from "@/components/Icon";
+import { clearConversations, exportBackup, importBackup, resetEverything } from "@/lib/backup";
+import { usePlan } from "@/lib/plans";
+import {
+  MARKETS,
+  setPreferences,
+  usePreferences,
+  type DistanceUnit,
+  type Market,
+} from "@/lib/preferences";
+import { useHydrated } from "@/lib/store";
+import { useConsultationCount } from "@/lib/threads";
 import { cn } from "@/lib/utils";
+import { useVehicles } from "@/lib/vehicles";
 
 export const Route = createFileRoute("/settings")({
   component: SettingsPage,
   head: () => ({
     meta: [
-      { title: "System Settings — Autognosis Operator Console" },
+      { title: "Settings — Autognosis" },
       {
         name: "description",
-        content:
-          "Configure your Autognosis operator profile, alert preferences and developer API keys for the telemetry engine.",
+        content: "Your account, regional preferences and the data Autognosis keeps for you.",
       },
-      { property: "og:title", content: "System Settings — Autognosis Operator Console" },
-      {
-        property: "og:description",
-        content: "Manage operator profile, notification preferences and API access.",
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
 });
 
 const TABS = [
-  { id: "profile", label: "Profile", icon: "person" },
-  { id: "notifications", label: "Notifications", icon: "notifications_active" },
-  { id: "api", label: "API", icon: "api" },
+  { id: "profile", label: "Account", icon: "person" },
+  { id: "preferences", label: "Preferences", icon: "public" },
+  { id: "data", label: "Your data", icon: "database" },
 ] as const;
 
-function Toggle({
-  value,
-  onChange,
-  critical = false,
-}: {
-  value: boolean;
-  onChange: (v: boolean) => void;
-  critical?: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={value}
-      onClick={() => onChange(!value)}
-      className="relative z-10 h-6 w-12 flex-shrink-0 rounded-full bg-surface-container-high transition-colors duration-300"
-    >
-      <span
-        className={cn(
-          "absolute top-1 left-1 h-4 w-4 rounded-full transition-all duration-300",
-          value
-            ? critical
-              ? "translate-x-6 bg-critical"
-              : "translate-x-6 bg-plasma"
-            : "bg-muted",
-        )}
-      />
-    </button>
-  );
-}
+type TabId = (typeof TABS)[number]["id"];
 
 function SettingsPage() {
-  const { user } = useUser();
-  const [tab, setTab] = useState<(typeof TABS)[number]["id"]>("profile");
-  const [alerts, setAlerts] = useState({ realtime: true, digest: false, critical: true });
-  const [revealed, setRevealed] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const [apiKey, setApiKey] = useState("sk_live_948fbc20e98a21fc7710a39");
-  const [displayName, setDisplayName] = useState("System Admin");
-  const [email, setEmail] = useState("operator@autognosis.sys");
-  const [savedMsg, setSavedMsg] = useState(false);
-
-  useEffect(() => {
-    if (user) {
-      if (user.fullName) setDisplayName(user.fullName);
-      if (user.primaryEmailAddress?.emailAddress) {
-        setEmail(user.primaryEmailAddress.emailAddress);
-      }
-    }
-  }, [user]);
-
-  const handleCopy = () => {
-    navigator.clipboard.writeText(apiKey);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
-
-  const handleRegenerate = () => {
-    if (confirm("Regenerating this API key will invalidate existing webhook connections. Proceed?")) {
-      const newKey = "sk_live_" + Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15);
-      setApiKey(newKey);
-      alert("New API Key generated successfully!");
-    }
-  };
-
-  const handleSaveProfile = () => {
-    setSavedMsg(true);
-    setTimeout(() => setSavedMsg(false), 3000);
-  };
+  const [tab, setTab] = useState<TabId>("profile");
+  const hydrated = useHydrated();
 
   return (
-    <AppShell active="/settings" search>
-      <div className="mx-auto max-w-5xl px-margin-mobile py-8 md:px-margin-desktop">
+    <AppShell>
+      <div className="mx-auto max-w-5xl px-margin-mobile md:px-margin-desktop">
         <header className="mb-stack-lg">
-          <h1 className="font-display text-headline-md text-text md:text-headline-lg">
-            System Settings
-          </h1>
+          <h1 className="font-display text-headline-md text-text md:text-headline-lg">Settings</h1>
           <p className="mt-2 text-body-md text-muted">
-            Configure your dashboard preferences, operator profile, and external integrations.
+            Your account, how Sparky talks about money and distance, and your data.
           </p>
         </header>
 
         <div className="grid grid-cols-1 gap-gutter md:grid-cols-12">
-          <div className="md:col-span-3">
-            <nav className="glass-panel sticky top-24 flex flex-col gap-1 p-2">
+          <nav className="md:col-span-3" aria-label="Settings sections">
+            <div
+              role="tablist"
+              aria-orientation="vertical"
+              className="glass-panel flex gap-1 p-2 md:sticky md:top-24 md:flex-col"
+            >
               {TABS.map((t) => (
                 <button
                   key={t.id}
+                  role="tab"
+                  aria-selected={tab === t.id}
                   onClick={() => setTab(t.id)}
                   className={cn(
-                    "flex w-full items-center gap-3 rounded-lg px-4 py-3 text-left font-terminal text-label-md transition-colors duration-200",
+                    "flex flex-1 items-center justify-center gap-2.5 rounded-lg px-3 py-2.5 font-terminal text-sm transition-colors md:justify-start md:px-4",
                     tab === t.id
                       ? "border border-line bg-surface-container-high text-plasma"
                       : "text-muted hover:text-ion",
                   )}
                 >
-                  <Icon name={t.icon} />
+                  <Icon name={t.icon} className="h-4 w-4" />
                   {t.label}
                 </button>
               ))}
-            </nav>
-          </div>
+            </div>
+          </nav>
 
-          <div className="md:col-span-9">
-            {tab === "profile" && (
-              <div className="glass-panel p-panel-padding">
-                <h2 className="mb-6 font-display text-headline-sm text-text">Operator Profile</h2>
-                <div className="mb-8 flex flex-col items-start gap-8 sm:flex-row">
-                  <div className="group relative">
-                    {/* Human Silhouette Shadow Avatar */}
-                    <div className="flex h-24 w-24 items-center justify-center overflow-hidden rounded-full border-2 border-plasma/50 bg-gradient-to-b from-surface-container-high via-surface to-deep shadow-[0_0_25px_rgba(33,118,255,0.35)] transition-all group-hover:border-plasma">
-                      {user?.imageUrl ? (
-                        <img
-                          src={user.imageUrl}
-                          alt="Operator avatar"
-                          className="h-full w-full object-cover"
-                        />
-                      ) : (
-                        <Icon name="person" className="text-5xl text-plasma/80" />
-                      )}
-                    </div>
-                  </div>
-                  <div className="flex-1">
-                    <p className="mb-1 font-terminal text-label-sm text-plasma">AUTHENTICATED IDENTITY</p>
-                    <p className="mb-1 font-display text-lg text-text">
-                      {user ? user.fullName || "Authenticated Operator" : "Local Controller Account"}
-                    </p>
-                    <p className="text-body-sm text-muted">
-                      {user ? `Managed via Clerk Auth (${email})` : "Sign in via the top bar to synchronize your fleet profile across devices."}
-                    </p>
-                  </div>
-                </div>
-
-                <form className="space-y-6" onSubmit={(e) => { e.preventDefault(); handleSaveProfile(); }}>
-                  <div>
-                    <label className="mb-2 block font-terminal text-label-sm text-muted">
-                      DISPLAY NAME
-                    </label>
-                    <input
-                      type="text"
-                      value={displayName}
-                      onChange={(e) => setDisplayName(e.target.value)}
-                      className="w-full rounded-sm border border-line bg-deep px-4 py-3 font-terminal text-body-md text-text focus:border-plasma focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-2 block font-terminal text-label-sm text-muted">
-                      EMAIL ADDRESS
-                    </label>
-                    <input
-                      type="email"
-                      readOnly
-                      value={email}
-                      className="w-full cursor-not-allowed rounded-sm border border-line bg-surface-container-low px-4 py-3 font-terminal text-body-md text-muted opacity-70"
-                    />
-                  </div>
-                  <div className="flex items-center justify-between pt-4">
-                    {savedMsg ? (
-                      <span className="font-terminal text-label-sm text-safe">
-                        ✓ Profile settings saved successfully.
-                      </span>
-                    ) : <span />}
-                    <button
-                      type="submit"
-                      className="plasma-pulse rounded-sm bg-plasma px-6 py-2 font-terminal text-label-md font-semibold text-white shadow-[0_0_15px_rgba(33,118,255,0.4)]"
-                    >
-                      Save Changes
-                    </button>
-                  </div>
-                </form>
-              </div>
-            )}
-
-            {tab === "notifications" && (
-              <div className="glass-panel p-panel-padding">
-                <h2 className="mb-6 font-display text-headline-sm text-text">Alert Routing</h2>
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between rounded-lg border border-line bg-deep p-4">
-                    <div>
-                      <h3 className="text-body-md font-medium text-text">Realtime Telemetry</h3>
-                      <p className="mt-1 text-body-sm text-muted">
-                        Live sensor deviations pushed to your console.
-                      </p>
-                    </div>
-                    <Toggle
-                      value={alerts.realtime}
-                      onChange={(v) => setAlerts((a) => ({ ...a, realtime: v }))}
-                    />
-                  </div>
-                  <div className="flex items-center justify-between rounded-lg border border-line bg-deep p-4">
-                    <div>
-                      <h3 className="text-body-md font-medium text-text">Weekly Digest</h3>
-                      <p className="mt-1 text-body-sm text-muted">
-                        Summary of fleet health and AI interventions.
-                      </p>
-                    </div>
-                    <Toggle
-                      value={alerts.digest}
-                      onChange={(v) => setAlerts((a) => ({ ...a, digest: v }))}
-                    />
-                  </div>
-                  <div className="relative flex items-center justify-between overflow-hidden rounded-lg border border-critical/30 bg-deep p-4">
-                    <div className="pointer-events-none absolute inset-0 bg-critical/5" />
-                    <div className="relative z-10">
-                      <h3 className="flex items-center gap-2 text-body-md font-medium text-text">
-                        <Icon name="warning" className="text-sm text-critical" />
-                        Critical Faults
-                      </h3>
-                      <p className="mt-1 text-body-sm text-muted">
-                        Immediate push notification for hazard states.
-                      </p>
-                    </div>
-                    <Toggle
-                      critical
-                      value={alerts.critical}
-                      onChange={(v) => setAlerts((a) => ({ ...a, critical: v }))}
-                    />
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {tab === "api" && (
-              <div className="glass-panel p-panel-padding">
-                <h2 className="mb-6 font-display text-headline-sm text-text">Developer API</h2>
-                <div className="mb-8 rounded-lg border border-line bg-surface-container-low p-4">
-                  <p className="mb-4 text-body-sm text-muted">
-                    Use this key to authenticate external systems with the Autognosis telemetry
-                    engine.
-                  </p>
-                  <label className="mb-2 block font-terminal text-label-sm text-muted">
-                    API KEY
-                  </label>
-                  <div className="flex gap-2">
-                    <div className="relative flex-1">
-                      <input
-                        readOnly
-                        type="text"
-                        value={apiKey}
-                        className={cn(
-                          "w-full rounded-sm border border-line bg-deep py-3 pr-10 pl-4 font-terminal text-body-md tracking-widest text-plasma transition-all outline-none",
-                          !revealed && "blur-[4px]",
-                        )}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setRevealed((r) => !r)}
-                        aria-label="Toggle API key visibility"
-                        className="absolute top-1/2 right-3 -translate-y-1/2 text-muted transition-colors hover:text-text"
-                      >
-                        <Icon name={revealed ? "visibility_off" : "visibility"} className="text-sm" />
-                      </button>
-                    </div>
-                    <button
-                      onClick={handleCopy}
-                      title="Copy to clipboard"
-                      className="rounded-sm border border-line bg-glass px-4 text-muted transition-colors hover:border-plasma hover:text-plasma active:scale-95"
-                    >
-                      <Icon name={copied ? "check" : "content_copy"} className={copied ? "text-safe" : ""} />
-                    </button>
-                  </div>
-                  {copied && (
-                    <p className="mt-2 font-terminal text-xs text-safe">✓ Copied to clipboard!</p>
-                  )}
-                </div>
-                <div className="flex flex-wrap items-center justify-between gap-4 border-t border-line pt-4">
-                  <p className="font-terminal text-label-sm text-muted">Status: Active (Full Telemetry Access)</p>
-                  <button
-                    onClick={handleRegenerate}
-                    className="flex items-center gap-2 rounded-sm border border-hazard bg-glass px-4 py-2 font-terminal text-label-md text-hazard transition-colors hover:bg-hazard/10 active:scale-95"
-                  >
-                    <Icon name="refresh" className="text-sm" />
-                    Regenerate Key
-                  </button>
-                </div>
-              </div>
+          <div className="stagger space-y-stack-lg md:col-span-9" role="tabpanel">
+            {!hydrated ? null : tab === "profile" ? (
+              <AccountTab />
+            ) : tab === "preferences" ? (
+              <PreferencesTab />
+            ) : (
+              <DataTab />
             )}
           </div>
         </div>
       </div>
     </AppShell>
+  );
+}
+
+function Panel({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="glass-panel p-6">
+      <h2 className="mb-6 font-display text-headline-sm text-text">{title}</h2>
+      {children}
+    </section>
+  );
+}
+
+function AccountTab() {
+  const { user, isSignedIn, isLoaded } = useUser();
+  const clerk = useClerk();
+  const plan = usePlan();
+
+  return (
+    <div className="space-y-gutter">
+      <Panel title="Account">
+        {!isLoaded ? (
+          <div className="h-24 animate-pulse rounded-xl bg-surface/60" />
+        ) : isSignedIn && user ? (
+          <div className="flex flex-col items-start gap-6 sm:flex-row sm:items-center">
+            <img
+              src={user.imageUrl}
+              alt=""
+              className="h-20 w-20 rounded-full border-2 border-plasma/50 object-cover shadow-[0_0_25px_rgba(255,154,31,0.35)]"
+            />
+            <div className="flex-1">
+              <p className="font-display text-xl text-text">
+                {user.fullName || user.username || "Signed in"}
+              </p>
+              <p className="text-body-sm text-muted">{user.primaryEmailAddress?.emailAddress}</p>
+            </div>
+            <button onClick={() => clerk.openUserProfile()} className="btn btn-ghost">
+              Manage account
+            </button>
+          </div>
+        ) : (
+          <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="text-body-md text-text">You're not signed in.</p>
+              <p className="mt-1 text-body-sm text-muted">
+                Signing in fills in your email at checkout. Your vehicles and conversations stay in
+                this browser either way; use Your data to move them.
+              </p>
+            </div>
+            <SignInButton mode="modal">
+              <button className="btn btn-primary">Sign in</button>
+            </SignInButton>
+          </div>
+        )}
+      </Panel>
+
+      <Panel title="Plan">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="font-display text-xl text-plasma">{plan.name}</p>
+            <p className="text-body-sm text-muted">
+              {plan.dailyQuestions === null
+                ? "Unlimited"
+                : plan.dailyQuestions.toLocaleString() +
+                  (plan.dailyQuestions >= 1000 ? " (fair use)" : "")}{" "}
+              Sparky questions a day ·{" "}
+              {plan.maxVehicles === null ? "unlimited" : `up to ${plan.maxVehicles}`} vehicles
+            </p>
+          </div>
+          <Link to="/billing" className="btn btn-ghost">
+            Plans &amp; billing <Icon name="arrow_forward" className="h-4 w-4" />
+          </Link>
+        </div>
+      </Panel>
+    </div>
+  );
+}
+
+function PreferencesTab() {
+  const prefs = usePreferences();
+
+  const choose = (update: { market?: Market; distanceUnit?: DistanceUnit }) => {
+    setPreferences(update);
+    toast.success("Preference saved", { description: "Sparky uses it from your next question." });
+  };
+
+  return (
+    <div className="space-y-gutter">
+      <Panel title="Region">
+        <p className="mb-4 text-body-sm text-muted">
+          Sets the currency for repair estimates and which recall authority Sparky checks.
+        </p>
+        <div role="radiogroup" aria-label="Region" className="grid gap-3 sm:grid-cols-3">
+          {(Object.keys(MARKETS) as Market[]).map((m) => (
+            <button
+              key={m}
+              role="radio"
+              aria-checked={prefs.market === m}
+              onClick={() => choose({ market: m })}
+              className={cn(
+                "rounded-xl border p-4 text-left transition-colors",
+                prefs.market === m
+                  ? "border-plasma bg-plasma/10"
+                  : "border-line bg-deep/60 hover:border-ion",
+              )}
+            >
+              <div className="flex items-center justify-between">
+                <span className="font-display text-text">{MARKETS[m].label}</span>
+                {prefs.market === m ? (
+                  <Icon name="check_circle" className="h-4 w-4 text-plasma" />
+                ) : null}
+              </div>
+              <div className="mt-1 font-terminal text-xs text-muted">
+                {MARKETS[m].currency} · recalls via {MARKETS[m].recalls}
+              </div>
+            </button>
+          ))}
+        </div>
+      </Panel>
+
+      <Panel title="Distance">
+        <div
+          role="radiogroup"
+          aria-label="Distance unit"
+          className="inline-grid grid-cols-2 gap-1 rounded-xl border border-line bg-void/60 p-1"
+        >
+          {(
+            [
+              ["mi", "Miles"],
+              ["km", "Kilometres"],
+            ] as const
+          ).map(([unit, label]) => (
+            <button
+              key={unit}
+              role="radio"
+              aria-checked={prefs.distanceUnit === unit}
+              onClick={() => choose({ distanceUnit: unit })}
+              className={cn(
+                "rounded-lg px-5 py-2 font-terminal text-sm transition-colors",
+                prefs.distanceUnit === unit
+                  ? "bg-plasma text-on-primary"
+                  : "text-muted hover:text-text",
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <p className="mt-3 text-body-sm text-muted">
+          Odometer readings are converted, nothing is lost by switching.
+        </p>
+      </Panel>
+    </div>
+  );
+}
+
+function DataTab() {
+  const vehicles = useVehicles();
+  const consultations = useConsultationCount();
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [confirm, setConfirm] = useState<"conversations" | "everything" | null>(null);
+
+  const download = () => {
+    const url = URL.createObjectURL(exportBackup());
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `autognosis-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const restore = async (file: File) => {
+    try {
+      const count = await importBackup(file);
+      toast.success("Backup restored", { description: `${count} data sets imported.` });
+    } catch (e) {
+      toast.error("Couldn't import that file", {
+        description: e instanceof Error ? e.message : undefined,
+      });
+    }
+  };
+
+  return (
+    <div className="space-y-gutter">
+      <Panel title="Where your data lives">
+        <p className="text-body-md text-muted">
+          Your vehicles, service logs and conversations are stored in this browser only. Sparky
+          receives a vehicle's details, its recent service records and the current conversation when
+          you ask a question, and keeps nothing afterwards.
+        </p>
+        <div className="mt-5 grid grid-cols-2 gap-3 font-terminal text-sm">
+          <div className="rounded-lg border border-line bg-deep/60 p-3">
+            <div className="text-2xl text-text">{vehicles.filter((v) => !v.demo).length}</div>
+            <div className="text-xs text-muted">vehicles of your own</div>
+          </div>
+          <div className="rounded-lg border border-line bg-deep/60 p-3">
+            <div className="text-2xl text-text">{consultations}</div>
+            <div className="text-xs text-muted">questions asked</div>
+          </div>
+        </div>
+      </Panel>
+
+      <Panel title="Backup">
+        <div className="flex flex-wrap gap-3">
+          <button onClick={download} className="btn btn-primary">
+            <Icon name="download" className="h-4 w-4" /> Export backup
+          </button>
+          <button onClick={() => fileRef.current?.click()} className="btn btn-ghost">
+            <Icon name="upload" className="h-4 w-4" /> Import backup
+          </button>
+          <input
+            ref={fileRef}
+            type="file"
+            accept="application/json,.json"
+            className="sr-only"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) void restore(file);
+              e.target.value = "";
+            }}
+          />
+        </div>
+        <p className="mt-3 text-body-sm text-muted">
+          A JSON file with your vehicles, service records, conversations and preferences. Import it
+          in another browser to pick up where you left off.
+        </p>
+      </Panel>
+
+      <Panel title="Clear data">
+        <div className="flex flex-wrap gap-3">
+          <button onClick={() => setConfirm("conversations")} className="btn btn-ghost">
+            Clear all conversations
+          </button>
+          <button onClick={() => setConfirm("everything")} className="btn btn-danger">
+            <Icon name="delete" className="h-4 w-4" /> Reset everything
+          </button>
+        </div>
+      </Panel>
+
+      <ConfirmDialog
+        open={confirm !== null}
+        onOpenChange={(o) => !o && setConfirm(null)}
+        title={confirm === "everything" ? "Reset everything?" : "Clear all conversations?"}
+        description={
+          confirm === "everything"
+            ? "Deletes every vehicle, service record, conversation, preference and receipt stored in this browser, and returns you to the Free plan. Export a backup first if you might want it back."
+            : "Deletes your conversations with Sparky for every vehicle. Vehicles and service logs are kept."
+        }
+        confirmLabel={confirm === "everything" ? "Reset everything" : "Clear conversations"}
+        onConfirm={() => {
+          if (confirm === "everything") {
+            resetEverything();
+            toast.success("Everything reset");
+          } else {
+            clearConversations();
+            toast.success("Conversations cleared");
+          }
+          setConfirm(null);
+        }}
+      />
+    </div>
   );
 }

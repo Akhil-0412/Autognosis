@@ -5,12 +5,16 @@
   "type": "module",
   "scripts": {
     "dev": "vite dev",
+    "dev:api": "cd ai_backend && uv run --no-project --python 3.12 --with-requirements ../requirements.txt uvicorn main:app --host 127.0.0.1 --port 8001",
     "dev:vercel": "vercel dev",
     "build": "vite build",
     "build:dev": "vite build --mode development",
     "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "test:api": "cd ai_backend && uv run --no-project --python 3.12 --with-requirements ../requirements.txt --with pytest --with httpx pytest -q",
+    "check": "npm run typecheck && npm run lint && npm run test:api"
   },
   "overrides": {
     "rolldown": "1.2.1"

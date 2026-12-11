@@ -1,5 +1,9 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+
+import { Logo } from "@/components/AppShell";
 import { Icon } from "@/components/Icon";
+import { TriagePanel } from "@/components/TriagePanel";
+import type { Triage } from "@/lib/api";
 import { setDemoMode } from "@/lib/vehicles";
 
 export const Route = createFileRoute("/")({
@@ -10,141 +14,202 @@ export const Route = createFileRoute("/")({
       {
         name: "description",
         content:
-          "Autognosis diagnoses vehicle problems in seconds with Sparky, the AI mechanic. Connect an OBD2 scanner and run mission control for your fleet.",
+          "Describe a symptom or a fault code. Sparky tells you the likely cause, how urgent it is and what the repair should cost, using your car's own service history.",
       },
-      { property: "og:title", content: "Autognosis — Your AI Mechanic, Always Under the Hood" },
-      {
-        property: "og:description",
-        content:
-          "AI-powered OBD2 diagnostics, fleet health monitoring and proactive fault alerts in one HUD.",
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
 });
 
-const FEATURES = [
-  {
-    icon: "precision_manufacturing",
-    color: "plasma",
-    title: "Instant Diagnostics",
-    body: "Real-time OBD2 code translation with AI-driven repair recommendations. Eliminate guesswork with pinpoint accuracy.",
-  },
+// A real assessment from the demo BMW, shown with the same component the app uses.
+const EXAMPLE: Triage = {
+  severity: "stop",
+  summary: "Cylinder 3 misfire, likely the ignition coil",
+  safe_to_drive: "no",
+  likely_causes: [
+    { name: "Ignition coil, cylinder 3", likelihood: "high" },
+    { name: "Spark plug (still under warranty)", likelihood: "medium" },
+    { name: "Fuel injector", likelihood: "low" },
+  ],
+  systems: ["Ignition", "Fuel"],
+  fault_codes: ["P0303"],
+  cost_low: 150,
+  cost_high: 250,
+  next_steps: [
+    "Swap coils 3 and 2 to confirm",
+    "Claim the plug under warranty if faulty",
+    "Avoid driving until fixed",
+  ],
+};
+
+const STEPS = [
   {
     icon: "directions_car",
-    color: "ion",
-    title: "Fleet Overview",
-    body: "Monitor multiple vehicles from a centralized mission control. Track health scores, active faults, and service history.",
+    title: "Register your vehicle",
+    body: "Year, model and mileage. Import garage receipts and Sparky reads the work, parts and warranties off them.",
   },
   {
-    icon: "sensors",
-    color: "hazard",
-    title: "Proactive Alerts",
-    body: "Receive notifications before minor issues become catastrophic failures based on predictive sensor modeling.",
+    icon: "smart_toy",
+    title: "Describe what it's doing",
+    body: "A noise, a warning light, a smell, or the fault code from any OBD2 reader. Plain words are fine.",
+  },
+  {
+    icon: "troubleshoot",
+    title: "Get a straight answer",
+    body: "The likely cause, how to confirm it, whether it's safe to drive and what an independent garage should charge.",
   },
 ] as const;
 
-const ACCENT: Record<string, string> = {
-  plasma: "bg-plasma/10 border-plasma/30 text-plasma group-hover:bg-plasma/20",
-  ion: "bg-ion/10 border-ion/30 text-ion group-hover:bg-ion/20",
-  hazard: "bg-hazard/10 border-hazard/30 text-hazard group-hover:bg-hazard/20",
-};
-
-const BORDER: Record<string, string> = {
-  plasma: "hover:border-plasma",
-  ion: "hover:border-ion",
-  hazard: "hover:border-hazard",
-};
+const FEATURES = [
+  {
+    icon: "shield_alert",
+    tone: "text-critical border-critical/30 bg-critical/10",
+    title: "Triage, not just chat",
+    body: "Every diagnosis comes with an urgency rating, a safe-to-drive call, ranked causes and a cost range.",
+  },
+  {
+    icon: "history",
+    tone: "text-ion border-ion/30 bg-ion/10",
+    title: "Knows your service history",
+    body: "Sparky checks what's been replaced and what's still under warranty before it suggests paying for anything.",
+  },
+  {
+    icon: "public",
+    tone: "text-plasma border-plasma/30 bg-plasma/10",
+    title: "Checks recalls and bulletins",
+    body: "When it matters, Sparky searches recall notices and service bulletins for your exact model and cites them.",
+  },
+  {
+    icon: "speed",
+    tone: "text-safe border-safe/30 bg-safe/10",
+    title: "Your whole fleet at a glance",
+    body: "Health scores that update with each diagnosis, and alerts for every vehicle that needs attention.",
+  },
+] as const;
 
 function LandingPage() {
   return (
     <div className="min-h-screen bg-void">
-      <header className="fixed top-0 z-50 flex h-16 w-full items-center justify-between border-b border-line bg-glass px-margin-mobile shadow-[0_0_20px_rgba(33,118,255,0.15)] backdrop-blur-xl transition-all duration-300 md:px-margin-desktop">
-        <div className="font-display text-headline-md font-bold tracking-tighter text-plasma">
-          Autognosis
-        </div>
-        <nav className="hidden items-center gap-6 md:flex">
+      <a
+        href="#top"
+        className="sr-only z-[60] rounded bg-plasma px-4 py-2 text-on-primary focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
+      >
+        Skip to content
+      </a>
+      <header className="fixed top-0 z-50 flex h-16 w-full items-center justify-between border-b border-line bg-glass px-margin-mobile md:px-margin-desktop">
+        <Logo />
+        <nav className="hidden items-center gap-6 md:flex" aria-label="Main">
           <a
-            href="#features"
-            className="font-terminal text-label-md text-muted transition-colors duration-300 hover:text-ion"
+            href="#how"
+            className="font-terminal text-label-md text-muted transition-colors hover:text-ion"
           >
-            Features
+            How it works
           </a>
           <Link
             to="/billing"
-            className="font-terminal text-label-md text-muted transition-colors duration-300 hover:text-ion"
+            className="font-terminal text-label-md text-muted transition-colors hover:text-ion"
           >
             Pricing
           </Link>
         </nav>
-        <Link
-          to="/fleet"
-          className="plasma-pulse rounded-lg bg-plasma px-6 py-2 font-terminal text-label-md text-white"
-        >
-          Get Started
+        <Link to="/ai-mechanic" className="btn btn-primary">
+          Open Sparky
         </Link>
       </header>
 
-      <main>
-        <section className="relative flex min-h-screen items-center justify-center overflow-hidden pt-16">
-          <div className="bg-hero-glow absolute inset-0 z-0 opacity-50" />
-          <div className="bg-grid absolute inset-0 z-0 opacity-30" />
-          <div className="relative z-10 container mx-auto flex flex-col items-center px-margin-mobile text-center md:px-margin-desktop">
-            <div className="mb-stack-lg inline-flex animate-float-gentle items-center gap-2 rounded-full border border-plasma/50 bg-plasma/10 px-4 py-2 backdrop-blur-md">
-              <Icon name="smart_toy" className="text-sm text-ion" />
-              <span className="font-terminal text-label-sm tracking-widest text-ion uppercase">
-                AI-Powered Diagnostic HUD
-              </span>
-            </div>
-            <h1 className="mb-stack-md max-w-4xl font-display text-headline-md md:text-headline-lg">
-              Your AI Mechanic, <br />
-              <span className="text-gradient">Always Under the Hood.</span>
-            </h1>
-            <p className="mb-stack-lg max-w-2xl text-body-lg text-muted">
-              Autognosis uses Sparky to diagnose vehicle problems in seconds. Connect your OBD2
-              scanner and let the mission control for your car take over.
-            </p>
-            <div className="flex flex-col gap-4 sm:flex-row">
-              <Link
-                to="/ai-mechanic"
-                className="plasma-pulse flex items-center justify-center gap-2 rounded-lg bg-plasma px-8 py-3 font-terminal text-label-md text-white"
-              >
-                <Icon name="bolt" />
-                Start Diagnosis
-              </Link>
-              <Link
-                to="/fleet"
-                onClick={() => setDemoMode(true)}
-                className="rounded-lg border border-line bg-transparent px-8 py-3 font-terminal text-label-md text-muted transition-all duration-300 hover:border-text hover:text-text"
-              >
-                View Demo Fleet
-              </Link>
-            </div>
-          </div>
-          <div className="pointer-events-none absolute bottom-0 z-10 h-32 w-full bg-gradient-to-t from-void to-transparent" />
-        </section>
-
-        <section id="features" className="relative z-20 bg-void py-24">
-          <div className="container mx-auto px-margin-mobile md:px-margin-desktop">
-            <div className="mb-16 text-center">
-              <h2 className="mb-2 font-display text-headline-sm text-text">Core Telemetry</h2>
-              <p className="text-body-md text-muted">
-                Advanced tools for fleet management and diagnostics.
+      <main id="top">
+        <section className="relative overflow-hidden pt-28 pb-20 md:pt-36 md:pb-28">
+          <div className="bg-hero-glow absolute inset-0 opacity-60" />
+          <div className="bg-grid absolute inset-0 opacity-30 [mask-image:radial-gradient(ellipse_at_center,black_40%,transparent_75%)]" />
+          <div className="relative container mx-auto grid items-center gap-14 px-margin-mobile md:px-margin-desktop lg:grid-cols-[1.1fr_0.9fr]">
+            <div className="stagger">
+              <div className="mb-6 inline-flex items-center gap-2 rounded-sm border border-plasma/50 bg-plasma/10 px-3 py-1.5">
+                <Icon name="smart_toy" className="h-4 w-4 text-plasma" aria-hidden />
+                <span className="font-terminal text-label-sm tracking-widest text-plasma uppercase">
+                  AI mechanic for your car
+                </span>
+              </div>
+              <h1 className="font-display text-[48px] leading-[0.95] font-bold md:text-[88px]">
+                Your AI mechanic, <br className="hidden sm:block" />
+                <span className="text-gradient">always under the hood.</span>
+              </h1>
+              <p className="mt-6 max-w-xl text-body-lg text-muted">
+                Describe a symptom or read a fault code off any OBD2 reader. Sparky tells you the
+                likely cause, how urgent it is and what the repair should cost, using your car's own
+                service history.
+              </p>
+              <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+                <Link to="/ai-mechanic" className="btn btn-primary px-7 py-3 text-sm">
+                  <Icon name="bolt" className="h-4 w-4" /> Start a diagnosis
+                </Link>
+                <Link
+                  to="/fleet"
+                  onClick={() => setDemoMode(true)}
+                  className="btn btn-ghost px-7 py-3 text-sm"
+                >
+                  Explore the demo fleet
+                </Link>
+              </div>
+              <p className="mt-4 font-terminal text-xs text-muted">
+                Free to start · 15 questions a day · No card needed
               </p>
             </div>
-            <div className="grid grid-cols-1 gap-gutter md:grid-cols-3">
-              {FEATURES.map((f) => (
-                <div
-                  key={f.title}
-                  className={`glass-panel group p-panel-padding transition-colors duration-300 ${BORDER[f.color]}`}
-                >
-                  <div
-                    className={`mb-stack-md flex h-12 w-12 items-center justify-center rounded-lg border transition-colors ${ACCENT[f.color]}`}
-                  >
-                    <Icon name={f.icon} />
+
+            <div className="relative [animation:rise_600ms_220ms_cubic-bezier(0.22,0.61,0.36,1)_both]">
+              <div
+                className="hazard-stripe absolute -top-2 right-6 left-6 h-2 opacity-80"
+                aria-hidden
+              />
+              <div className="glass-panel relative p-5 shadow-[0_20px_60px_rgba(0,0,0,0.5)]">
+                <div className="mb-4 flex items-center justify-between border-b border-line pb-3">
+                  <div>
+                    <div className="font-display text-text">2021 BMW 330i</div>
+                    <div className="font-terminal text-[11px] text-muted">
+                      "Engine light flashing, P0303, shudders"
+                    </div>
                   </div>
-                  <h3 className="mb-stack-sm font-terminal text-label-md text-text">{f.title}</h3>
+                  <span className="rounded border border-line px-2 py-0.5 font-terminal text-[10px] text-muted uppercase">
+                    Example
+                  </span>
+                </div>
+                <TriagePanel triage={EXAMPLE} at={Date.now() - 4 * 60_000} market="uk" />
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section id="how" className="relative border-t border-line bg-deep/40 py-24">
+          <div className="container mx-auto px-margin-mobile md:px-margin-desktop">
+            <h2 className="mb-12 text-center font-display text-headline-md text-text">
+              How it works
+            </h2>
+            <ol className="grid gap-gutter md:grid-cols-3">
+              {STEPS.map((step, i) => (
+                <li key={step.title} className="glass-panel relative p-6">
+                  <span className="absolute top-5 right-5 font-terminal text-3xl font-bold text-line">
+                    0{i + 1}
+                  </span>
+                  <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-lg border border-plasma/30 bg-plasma/10 text-plasma">
+                    <Icon name={step.icon} className="h-5 w-5" />
+                  </div>
+                  <h3 className="mb-2 font-display text-lg text-text">{step.title}</h3>
+                  <p className="text-body-sm text-muted">{step.body}</p>
+                </li>
+              ))}
+            </ol>
+          </div>
+        </section>
+
+        <section className="py-24">
+          <div className="container mx-auto px-margin-mobile md:px-margin-desktop">
+            <div className="grid gap-gutter sm:grid-cols-2 lg:grid-cols-4">
+              {FEATURES.map((f) => (
+                <div key={f.title} className="glass-panel lift p-6 hover:border-plasma/60">
+                  <div
+                    className={`mb-4 flex h-11 w-11 items-center justify-center rounded-lg border ${f.tone}`}
+                  >
+                    <Icon name={f.icon} className="h-5 w-5" />
+                  </div>
+                  <h3 className="mb-2 font-display text-lg text-text">{f.title}</h3>
                   <p className="text-body-sm text-muted">{f.body}</p>
                 </div>
               ))}
@@ -152,28 +217,30 @@ function LandingPage() {
           </div>
         </section>
 
-        <section className="relative overflow-hidden border-t border-line bg-deep py-24">
-          <div className="bg-hero-glow absolute inset-0 z-0 opacity-30" />
-          <div className="relative z-10 container mx-auto px-margin-mobile text-center md:px-margin-desktop">
-            <h2 className="mb-stack-md font-display text-headline-md">
+        <section className="relative overflow-hidden border-t-8 border-hazard/0 bg-deep py-24">
+          <div className="hazard-stripe absolute inset-x-0 top-0 h-2" aria-hidden />
+          <div className="bg-hero-glow absolute inset-0 opacity-30" />
+          <div className="relative container mx-auto px-margin-mobile text-center md:px-margin-desktop">
+            <h2 className="font-display text-headline-md">
               <span className="text-gradient">Ready to meet Sparky?</span>
             </h2>
-            <p className="mx-auto mb-stack-lg max-w-xl text-body-lg text-muted">
-              Join the future of vehicle maintenance. Connect your fleet today.
+            <p className="mx-auto mt-4 mb-8 max-w-xl text-body-lg text-muted">
+              Try it on the demo fleet in seconds, or register your own car.
             </p>
-            <Link
-              to="/ai-mechanic"
-              className="mx-auto flex w-fit items-center justify-center gap-2 rounded-lg border border-ion bg-glass px-8 py-3 font-terminal text-label-md text-ion transition-all duration-300 hover:bg-ion/10"
-            >
-              <Icon name="smart_toy" />
-              Initialize System
-            </Link>
+            <div className="flex flex-col justify-center gap-3 sm:flex-row">
+              <Link to="/ai-mechanic" className="btn btn-primary px-7 py-3 text-sm">
+                <Icon name="smart_toy" className="h-4 w-4" /> Open Sparky
+              </Link>
+              <Link to="/billing" className="btn btn-ghost px-7 py-3 text-sm">
+                See plans
+              </Link>
+            </div>
           </div>
         </section>
       </main>
 
       <footer className="border-t border-line bg-void py-8 text-center text-body-sm text-muted">
-        <p>© 2026 Autognosis. System Online.</p>
+        <p>© 2026 Autognosis. AI guidance, not a substitute for a qualified mechanic.</p>
       </footer>
     </div>
   );

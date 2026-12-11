@@ -1,15 +1,15 @@
-fastapi
-uvicorn
-python-multipart
-# Pinned: unpinned installs are what silently broke create_react_agent's
-# state_modifier kwarg between deploys. Versions verified together locally.
+# Runtime dependencies for the API (ai_backend/), installed by Vercel for
+# api/index.py and by `npm run dev:api` locally. Pinned: unpinned installs are
+# what silently broke the agent's kwargs between deploys.
+fastapi==0.142.2
+uvicorn==0.54.0
+python-multipart==0.0.32
+python-dotenv==1.2.4
+pydantic==2.13.5
+stripe==16.0.0
+pypdf==6.19.0
+tavily-python==0.8.0
 langchain-groq==1.1.3
 langchain-core==1.6.0
 langchain==1.3.18
-langchain-community==0.4.2
 langgraph==1.2.11
-tavily-python==0.8.0
-psycopg2-binary
-pgvector
-python-dotenv
-stripe

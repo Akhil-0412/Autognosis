@@ -52,6 +52,7 @@ export function GlassSurface({ rounded = "rounded-[24px]" }: { rounded?: string 
     const el = surfaceRef.current;
     if (!el) return;
     const observer = new ResizeObserver(([entry]) => {
+      if (!entry) return;
       const { width, height } = entry.contentRect;
       if (!width || !height) return;
       setBands({
