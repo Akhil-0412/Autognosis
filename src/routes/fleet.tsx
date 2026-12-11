@@ -1,14 +1,27 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
+
 import { AppShell } from "@/components/AppShell";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Icon } from "@/components/Icon";
-import { VehicleModal } from "@/components/VehicleModal";
+import { MarkFixedButton } from "@/components/MarkFixedButton";
+import { HealthRing, SeverityBadge, StatusPill } from "@/components/Status";
+import { VehicleDialog } from "@/components/VehicleDialog";
+import { usePlan } from "@/lib/plans";
+import { formatDistance, usePreferences } from "@/lib/preferences";
+import { countRecords, deleteRecordsFor } from "@/lib/service";
+import { useHydrated } from "@/lib/store";
+import { clearThread, useConsultationCount } from "@/lib/threads";
+import { cn } from "@/lib/utils";
 import {
-  getActiveVehicles,
+  assessVehicle,
   deleteVehicle,
   setActiveVehicleId,
-  isDemoMode,
   setDemoMode,
+  timeAgo,
+  useDemoMode,
+  useVehicles,
+  vehicleName,
   type Vehicle,
   type VehicleStatus,
 } from "@/lib/vehicles";
@@ -17,297 +30,267 @@ export const Route = createFileRoute("/fleet")({
   component: FleetPage,
   head: () => ({
     meta: [
-      { title: "Vehicle Fleet — Autognosis Mission Control" },
+      { title: "Vehicle Fleet — Autognosis" },
       {
         name: "description",
-        content:
-          "Real-time health scores, active faults and diagnostics for every registered vehicle in your Autognosis fleet.",
+        content: "Health scores, latest diagnoses and service history for every vehicle you track.",
       },
-      { property: "og:title", content: "Vehicle Fleet — Autognosis Mission Control" },
-      {
-        property: "og:description",
-        content: "Monitor health scores, faults and telemetry for every vehicle in your fleet.",
-      },
-      { property: "og:type", content: "website" },
-      { name: "twitter:card", content: "summary_large_image" },
     ],
   }),
 });
 
-const STATUS_TEXT: Record<VehicleStatus, string> = {
-  hazard: "text-hazard",
-  safe: "text-safe",
-  critical: "text-critical",
-};
-
-const BADGE: Record<VehicleStatus, string> = {
-  hazard: "bg-hazard text-void",
-  safe: "bg-safe text-on-secondary",
-  critical: "bg-critical text-white shadow-[0_0_10px_rgba(255,77,26,0.5)]",
-};
-
 function useCounter(target: number) {
   const [value, setValue] = useState(0);
   useEffect(() => {
-    const steps = 25;
-    const step = Math.ceil(target / steps) || 1;
-    let current = 0;
-    const timer = setInterval(() => {
-      current += step;
-      if (current >= target) {
-        current = target;
-        clearInterval(timer);
-      }
-      setValue(current);
-    }, 40);
-    return () => clearInterval(timer);
+    let frame = 0;
+    const start = performance.now();
+    const tick = (t: number) => {
+      const progress = Math.min(1, (t - start) / 700);
+      setValue(Math.round(target * (1 - Math.pow(1 - progress, 3))));
+      if (progress < 1) frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
   }, [target]);
   return value;
 }
 
 function Metric({
   label,
-  target,
+  value,
   suffix = "",
-  color,
+  tone,
   icon,
 }: {
   label: string;
-  target: number;
+  value: number;
   suffix?: string;
-  color: string;
+  tone: string;
   icon: string;
 }) {
-  const value = useCounter(target);
+  const shown = useCounter(value);
   return (
-    <div className="glass-panel flex items-center justify-between p-panel-padding">
+    <div className="glass-panel flex items-center justify-between p-5">
       <div>
-        <div className="mb-1 font-terminal text-label-sm text-muted uppercase">{label}</div>
-        <div className={`font-display text-headline-md ${color}`}>
-          {value.toLocaleString()}
+        <div className="mb-1 font-terminal text-[11px] tracking-widest text-muted uppercase">
+          {label}
+        </div>
+        <div className={cn("font-display text-headline-md", tone)}>
+          {shown.toLocaleString()}
           {suffix}
         </div>
       </div>
-      <Icon name={icon} className={`text-4xl ${color} opacity-50`} />
+      <Icon name={icon} className={cn("h-9 w-9 opacity-40", tone)} />
     </div>
   );
 }
 
-function HealthRing({ value, status }: { value: number; status: VehicleStatus }) {
-  const [dash, setDash] = useState(0);
-  useEffect(() => {
-    const t = setTimeout(() => setDash(value), 100);
-    return () => clearTimeout(t);
-  }, [value]);
-  const d =
-    "M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831";
-  return (
-    <div className="relative flex h-16 w-16 items-center justify-center">
-      <svg className="h-full w-full -rotate-90" viewBox="0 0 36 36">
-        <path className="stroke-current text-line" d={d} fill="none" strokeWidth="3" />
-        <path
-          className={`stroke-current transition-all duration-1000 ease-out ${STATUS_TEXT[status]}`}
-          d={d}
-          fill="none"
-          strokeWidth="3"
-          strokeDasharray={`${dash},100`}
-        />
-      </svg>
-      <div className={`absolute font-terminal text-label-sm font-bold ${STATUS_TEXT[status]}`}>
-        {value}%
-      </div>
-    </div>
-  );
-}
+const ASK_TONE: Record<VehicleStatus, string> = {
+  safe: "text-plasma",
+  hazard: "text-hazard",
+  critical: "text-critical",
+};
+
+const CARD_BORDER: Record<VehicleStatus, string> = {
+  safe: "hover:border-plasma hover:shadow-[0_0_25px_rgba(255,154,31,0.2)]",
+  hazard: "border-hazard/40 hover:border-hazard",
+  critical: "border-critical/60 shadow-[0_0_20px_rgba(255,77,26,0.15)] hover:border-critical",
+};
 
 function FleetPage() {
+  const hydrated = useHydrated();
   const navigate = useNavigate();
-  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
-  const [modalOpen, setModalOpen] = useState(false);
-  const [demo, setDemo] = useState(false);
+  const vehicles = useVehicles();
+  const demo = useDemoMode();
+  const plan = usePlan();
+  const prefs = usePreferences();
+  const consultations = useConsultationCount();
+  const [editing, setEditing] = useState<Vehicle | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [removing, setRemoving] = useState<Vehicle | null>(null);
 
-  const loadVehicles = () => {
-    setVehicles(getActiveVehicles());
-    setDemo(isDemoMode());
-  };
+  const assessed = vehicles.map((v) => ({ vehicle: v, assessment: assessVehicle(v) }));
+  const attention = assessed.filter((a) => a.assessment.status !== "safe").length;
+  const avgHealth = assessed.length
+    ? Math.round(assessed.reduce((sum, a) => sum + a.assessment.health, 0) / assessed.length)
+    : 0;
+  const ownCount = vehicles.filter((v) => !v.demo).length;
 
-  useEffect(() => {
-    loadVehicles();
-
-    const handleUpdate = () => {
-      loadVehicles();
-    };
-
-    window.addEventListener("autognosis_mode_changed", handleUpdate);
-    window.addEventListener("autognosis_vehicles_changed", handleUpdate);
-    return () => {
-      window.removeEventListener("autognosis_mode_changed", handleUpdate);
-      window.removeEventListener("autognosis_vehicles_changed", handleUpdate);
-    };
-  }, []);
-
-  const avgHealth =
-    vehicles.length > 0
-      ? Math.round(vehicles.reduce((acc, v) => acc + v.health, 0) / vehicles.length)
-      : 100;
-
-  const handleDiagnose = (vehicle: Vehicle) => {
+  const open = (vehicle: Vehicle) => {
     setActiveVehicleId(vehicle.id);
-    navigate({ to: "/ai-mechanic" });
-  };
-
-  const handleDelete = (id: string, e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (confirm("Are you sure you want to remove this vehicle from your fleet?")) {
-      deleteVehicle(id);
-    }
+    void navigate({ to: "/ai-mechanic" });
   };
 
   return (
-    <AppShell active="/fleet">
-      <div className="mx-auto max-w-7xl p-margin-mobile md:p-margin-desktop">
-        <header className="mb-stack-lg flex flex-col justify-between gap-4 md:flex-row md:items-center">
+    <AppShell>
+      <div className="mx-auto max-w-7xl px-margin-mobile md:px-margin-desktop">
+        <header className="mb-stack-lg flex flex-col justify-between gap-4 md:flex-row md:items-end">
           <div>
-            <div className="flex items-center gap-3">
-              <h1 className="font-display text-headline-md text-text md:text-headline-lg">
-                Vehicle Fleet
-              </h1>
-              <span className="rounded-full border border-line bg-surface px-3 py-0.5 font-terminal text-label-sm text-plasma">
-                {vehicles.length} {vehicles.length === 1 ? "Unit" : "Units"}
-              </span>
-            </div>
+            <h1 className="font-display text-headline-md text-text md:text-headline-lg">
+              Vehicle fleet
+            </h1>
             <p className="mt-1 text-body-md text-muted">
-              Real-time status and diagnostics for all registered units.
+              Health scores update every time Sparky diagnoses a problem.
+              {hydrated ? (
+                <span className="ml-1 font-terminal text-xs">
+                  {ownCount} of {plan.maxVehicles ?? "unlimited"} vehicles on {plan.name}.
+                </span>
+              ) : null}
             </p>
           </div>
-
-          <div className="flex items-center gap-3">
-            <button
-              onClick={() => setModalOpen(true)}
-              className="plasma-pulse inline-flex items-center gap-2 rounded-xl bg-plasma px-5 py-2.5 font-terminal text-label-md font-semibold text-white shadow-[0_0_20px_rgba(33,118,255,0.35)] transition-all hover:scale-105 active:scale-95"
-            >
-              <Icon name="add" /> Register Vehicle
+          <div className="flex flex-wrap gap-2">
+            {hydrated && !demo ? (
+              <button onClick={() => setDemoMode(true)} className="btn btn-ghost">
+                Show demo fleet
+              </button>
+            ) : null}
+            <button onClick={() => setAdding(true)} className="btn btn-primary">
+              <Icon name="add" className="h-4 w-4" /> Register vehicle
             </button>
           </div>
         </header>
 
-        <div className="mb-stack-lg grid grid-cols-1 gap-gutter md:grid-cols-3">
-          <Metric label="Active Units" target={vehicles.length} color="text-plasma" icon="directions_car" />
-          <Metric label="Diagnostics Executed" target={vehicles.length * 14 + 2} color="text-ion" icon="troubleshoot" />
+        <div className="stagger mb-stack-lg grid grid-cols-2 gap-3 md:gap-gutter lg:grid-cols-4">
           <Metric
-            label="Avg Fleet Health"
-            target={avgHealth}
-            suffix="%"
-            color={avgHealth >= 80 ? "text-safe" : avgHealth >= 50 ? "text-hazard" : "text-critical"}
-            icon="shield"
+            label="Vehicles"
+            value={vehicles.length}
+            tone="text-plasma"
+            icon="directions_car"
+          />
+          <Metric
+            label="Need attention"
+            value={attention}
+            tone={attention ? "text-hazard" : "text-safe"}
+            icon={attention ? "warning" : "shield_ok"}
+          />
+          <Metric
+            label="Average health"
+            value={avgHealth}
+            tone={avgHealth >= 75 ? "text-safe" : avgHealth >= 50 ? "text-hazard" : "text-critical"}
+            icon="speed"
+          />
+          <Metric
+            label="Sparky consultations"
+            value={consultations}
+            tone="text-ion"
+            icon="smart_toy"
           />
         </div>
 
-        {vehicles.length === 0 ? (
+        {!hydrated ? null : vehicles.length === 0 ? (
           <div className="glass-panel flex flex-col items-center justify-center p-12 text-center">
-            <div className="mb-4 flex h-20 w-20 items-center justify-center rounded-2xl border border-plasma/30 bg-plasma/10 text-plasma shadow-[0_0_30px_rgba(33,118,255,0.2)]">
-              <Icon name="directions_car" className="text-4xl" />
+            <div className="mb-4 flex h-20 w-20 items-center justify-center rounded-2xl border border-plasma/30 bg-plasma/10 text-plasma shadow-[0_0_30px_rgba(255,154,31,0.2)]">
+              <Icon name="directions_car" className="h-10 w-10" />
             </div>
-            <h3 className="font-display text-headline-sm text-text">No Vehicles Registered</h3>
+            <h2 className="font-display text-headline-sm text-text">No vehicles yet</h2>
             <p className="mt-2 max-w-md text-body-md text-muted">
-              You are currently in Live Production Mode. Click below to add your personal car, fleet van, or truck to begin monitoring.
+              Add your car, van or truck to start tracking its health, or load three sample vehicles
+              to see how Autognosis works.
             </p>
-            <div className="mt-6 flex flex-wrap gap-4 justify-center">
-              <button
-                onClick={() => setModalOpen(true)}
-                className="plasma-pulse inline-flex items-center gap-2 rounded-xl bg-plasma px-6 py-3 font-terminal text-label-md font-semibold text-white"
-              >
-                <Icon name="add" /> Add Your First Vehicle
+            <div className="mt-6 flex flex-wrap justify-center gap-3">
+              <button onClick={() => setAdding(true)} className="btn btn-primary">
+                <Icon name="add" className="h-4 w-4" /> Add your first vehicle
               </button>
-              <button
-                onClick={() => setDemoMode(true)}
-                className="inline-flex items-center gap-2 rounded-xl border border-line bg-surface px-5 py-3 font-terminal text-label-md text-ion hover:border-ion hover:bg-surface-container"
-              >
-                Load Sample Demo Fleet
+              <button onClick={() => setDemoMode(true)} className="btn btn-ghost">
+                Load demo fleet
               </button>
             </div>
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-gutter lg:grid-cols-2 xl:grid-cols-3">
-            {vehicles.map((v) => (
+          <div className="stagger grid grid-cols-1 gap-gutter lg:grid-cols-2 xl:grid-cols-3">
+            {assessed.map(({ vehicle: v, assessment }) => (
               <article
                 key={v.id}
-                onClick={() => handleDiagnose(v)}
-                className={`glass-panel group relative cursor-pointer overflow-hidden transition-all duration-300 hover:-translate-y-1 ${
-                  v.status === "critical"
-                    ? "border-critical/60 shadow-[0_0_20px_rgba(255,77,26,0.15)]"
-                    : "hover:border-plasma hover:shadow-[0_0_25px_rgba(33,118,255,0.2)]"
-                }`}
+                className={cn(
+                  "glass-panel lift group relative flex flex-col overflow-hidden",
+                  CARD_BORDER[assessment.status],
+                )}
               >
-                <div className="relative h-36 border-b border-line bg-deep/80 p-4 flex flex-col justify-between">
-                  <div className="flex items-center justify-between">
-                    <div
-                      className={`inline-flex items-center gap-1.5 rounded-sm px-2.5 py-1 font-terminal text-label-sm font-bold ${BADGE[v.status]}`}
-                    >
-                      {v.status === "critical" ? (
-                        <Icon name="warning" className="text-[14px]" />
-                      ) : (
-                        <span className="h-2 w-2 animate-pulse rounded-full bg-current" />
-                      )}
-                      {v.badge}
-                    </div>
-
-                    {!v.id.startsWith("demo-") ? (
-                      <button
-                        onClick={(e) => handleDelete(v.id, e)}
-                        title="Delete vehicle"
-                        className="rounded-lg bg-surface/80 p-1.5 text-muted transition-colors hover:bg-critical/20 hover:text-critical"
-                      >
-                        <Icon name="delete" className="text-sm" />
-                      </button>
-                    ) : (
+                <div className="flex items-center justify-between gap-2 border-b border-line bg-deep/70 px-4 py-3">
+                  <StatusPill status={assessment.status} label={assessment.label} />
+                  <div className="flex items-center gap-1">
+                    {v.demo ? (
                       <span className="rounded bg-surface-container px-2 py-0.5 font-terminal text-[10px] text-muted">
-                        DEMO UNIT
+                        DEMO
                       </span>
-                    )}
-                  </div>
-
-                  <div className="flex items-center justify-between">
-                    <div className="font-terminal text-label-sm text-muted">
-                      {v.vin ? `VIN: ${v.vin.substring(0, 10)}...` : "OBD2 LINK READY"}
-                    </div>
-                    <span className="font-terminal text-xs text-ion flex items-center gap-1">
-                      <Icon name="bolt" className="text-xs" /> Sparky Ready
-                    </span>
+                    ) : null}
+                    <button
+                      onClick={() => setEditing(v)}
+                      aria-label={`Edit ${vehicleName(v)}`}
+                      className="rounded-md p-1.5 text-muted transition-colors hover:bg-surface-container hover:text-ion"
+                    >
+                      <Icon name="edit" className="h-4 w-4" />
+                    </button>
+                    {!v.demo ? (
+                      <button
+                        onClick={() => setRemoving(v)}
+                        aria-label={`Remove ${vehicleName(v)}`}
+                        className="rounded-md p-1.5 text-muted transition-colors hover:bg-critical/15 hover:text-critical"
+                      >
+                        <Icon name="delete" className="h-4 w-4" />
+                      </button>
+                    ) : null}
                   </div>
                 </div>
 
-                <div className="p-panel-padding">
-                  <div className="mb-4 flex items-start justify-between">
-                    <div>
-                      <div className="mb-1 flex items-center gap-2">
-                        <span className="rounded bg-surface-container-high px-2 py-0.5 font-terminal text-label-sm text-muted">
-                          {v.year}
-                        </span>
-                        <h3 className="font-display text-headline-sm text-text">
-                          {v.make} {v.model}
-                        </h3>
-                      </div>
-                      <div className="inline-block rounded-sm border border-yellow-500 bg-yellow-400 px-3 py-0.5 font-terminal text-terminal font-bold text-black shadow-sm">
+                <div className="flex flex-1 flex-col p-5">
+                  <div className="mb-4 flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="font-terminal text-xs text-muted">{v.year}</div>
+                      <h2 className="truncate font-display text-headline-sm text-text">
+                        {v.make} {v.model}
+                      </h2>
+                      <div className="mt-1.5 inline-block rounded-sm border border-yellow-500 bg-yellow-400 px-2.5 py-0.5 font-terminal text-sm font-bold text-black">
                         {v.plate}
                       </div>
                     </div>
-                    <HealthRing value={v.health} status={v.status} />
+                    <HealthRing value={assessment.health} status={assessment.status} />
                   </div>
 
-                  {v.issueDescription ? (
-                    <div className="mb-3 rounded-lg border border-hazard/30 bg-hazard/10 px-3 py-2 font-terminal text-label-sm text-hazard">
-                      ⚠️ {v.issueDescription}
+                  {v.lastDiagnosis ? (
+                    <div className="mb-4 rounded-lg border border-line bg-surface/60 px-3 py-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <SeverityBadge severity={v.lastDiagnosis.severity} />
+                        <span className="font-terminal text-[10px] text-muted">
+                          {timeAgo(v.lastDiagnosis.at)}
+                        </span>
+                      </div>
+                      <p className="mt-1.5 text-sm text-text/90">{v.lastDiagnosis.summary}</p>
+                      <MarkFixedButton vehicle={v} className="mt-2" />
                     </div>
-                  ) : null}
+                  ) : v.notes ? (
+                    <div className="mb-4 rounded-lg border border-hazard/30 bg-hazard/5 px-3 py-2.5 text-sm text-text/85">
+                      <span className="mb-1 block font-terminal text-[10px] tracking-widest text-hazard uppercase">
+                        Reported, not yet diagnosed
+                      </span>
+                      {v.notes}
+                      <MarkFixedButton vehicle={v} className="mt-2 flex" />
+                    </div>
+                  ) : (
+                    <div className="mb-4 rounded-lg border border-line/70 px-3 py-2.5 text-sm text-muted">
+                      No problems reported.
+                    </div>
+                  )}
 
-                  <div className="flex items-center justify-between border-t border-line pt-3 font-terminal text-terminal text-muted">
-                    <div className="flex items-center gap-1">
-                      <Icon name="speed" className="text-[16px]" /> {v.mileage.toLocaleString()} mi
-                    </div>
-                    <div className="flex items-center gap-1 text-plasma group-hover:underline">
-                      Diagnose <Icon name="arrow_forward" className="text-sm" />
-                    </div>
+                  <div className="mt-auto flex items-center justify-between border-t border-line pt-3 font-terminal text-xs text-muted">
+                    <span className="flex items-center gap-3">
+                      <span className="flex items-center gap-1">
+                        <Icon name="speed" className="h-4 w-4" />{" "}
+                        {formatDistance(v.mileage, prefs.distanceUnit)}
+                      </span>
+                      <span className="flex items-center gap-1">
+                        <Icon name="history" className="h-4 w-4" /> {countRecords(v.id)}
+                      </span>
+                    </span>
+                    <button
+                      onClick={() => open(v)}
+                      className={cn(
+                        "flex items-center gap-1 font-semibold hover:underline",
+                        ASK_TONE[assessment.status],
+                      )}
+                    >
+                      Ask Sparky <Icon name="arrow_forward" className="h-4 w-4" />
+                    </button>
                   </div>
                 </div>
               </article>
@@ -316,21 +299,25 @@ function FleetPage() {
         )}
       </div>
 
-      {/* Floating Action Button */}
-      <button
-        onClick={() => setModalOpen(true)}
-        title="Add New Vehicle"
-        className="plasma-pulse fixed right-6 bottom-24 z-50 flex h-14 w-14 items-center justify-center rounded-full bg-plasma text-white shadow-[0_0_25px_rgba(33,118,255,0.5)] transition-transform hover:scale-110 active:scale-95 md:bottom-8"
-      >
-        <Icon name="add" className="text-3xl" />
-      </button>
-
-      {/* Vehicle Registration Modal */}
-      <VehicleModal
-        isOpen={modalOpen}
-        onClose={() => setModalOpen(false)}
-        onVehicleAdded={(newVeh) => {
-          loadVehicles();
+      <VehicleDialog open={adding} onOpenChange={setAdding} />
+      <VehicleDialog
+        open={editing !== null}
+        onOpenChange={(o) => !o && setEditing(null)}
+        vehicle={editing}
+      />
+      <ConfirmDialog
+        open={removing !== null}
+        onOpenChange={(o) => !o && setRemoving(null)}
+        title={removing ? `Remove ${vehicleName(removing)}?` : "Remove vehicle?"}
+        description="Its conversation with Sparky and its service log are deleted too. This can't be undone."
+        confirmLabel="Remove vehicle"
+        onConfirm={() => {
+          if (removing) {
+            deleteVehicle(removing.id);
+            deleteRecordsFor(removing.id);
+            clearThread(removing.id);
+          }
+          setRemoving(null);
         }}
       />
     </AppShell>

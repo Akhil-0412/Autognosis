@@ -47,8 +47,10 @@ export function Dock() {
   };
 
   useEffect(() => {
-    scheduleCollapse(INITIAL_SETTLE_MS);
-    return clearPending;
+    timer.current = setTimeout(() => setExpanded(false), INITIAL_SETTLE_MS);
+    return () => {
+      if (timer.current) clearTimeout(timer.current);
+    };
   }, []);
 
   const handleEnter = () => {
@@ -72,10 +74,10 @@ export function Dock() {
           handleLeave();
         }
       }}
-      className="dock fixed bottom-5 left-1/2 z-50 flex items-center gap-1.5 px-3 py-2 rounded-[22px] shadow-[0_12px_45px_rgba(0,0,0,0.65),0_0_0_1px_rgba(33,118,255,0.25)] max-w-[calc(100vw-2rem)] overflow-x-auto no-scrollbar backdrop-blur-2xl"
+      className="dock fixed bottom-5 left-1/2 z-50 flex items-center gap-1.5 px-3 py-2 rounded-md shadow-[0_12px_45px_rgba(0,0,0,0.65),0_0_0_1px_rgba(255,154,31,0.25)] max-w-[calc(100vw-2rem)] backdrop-blur-2xl"
     >
       {/* Fluid Glass Surface */}
-      <GlassSurface rounded="rounded-[22px]" />
+      <GlassSurface rounded="rounded-md" />
 
       {/* Nav items above glass */}
       <div className="relative z-10 flex items-center gap-1.5">
@@ -88,9 +90,9 @@ export function Dock() {
               to={item.href}
               aria-label={item.name}
               aria-current={isActive ? "page" : undefined}
-              className={`relative group flex h-11 w-11 shrink-0 items-center justify-center rounded-[16px] transition-all duration-300 ${
+              className={`relative group flex h-11 w-11 shrink-0 items-center justify-center rounded transition-[background-color,border-color,box-shadow,transform] duration-300 hover:-translate-y-0.5 active:scale-95 ${
                 isActive
-                  ? "bg-plasma/20 border border-plasma/50 shadow-[0_0_15px_rgba(33,118,255,0.4)]"
+                  ? "bg-plasma/20 border border-plasma/50 shadow-[0_0_15px_rgba(255,154,31,0.4)]"
                   : "hover:bg-surface-container-high/40"
               }`}
             >
@@ -99,7 +101,7 @@ export function Dock() {
                 className={`relative z-10 text-[20px] transition-colors duration-200 ${
                   isActive ? "text-plasma" : "text-muted group-hover:text-text"
                 }`}
-                filled={isActive}
+                filled={false}
               />
 
               {/* Label Tooltip */}
