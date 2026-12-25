@@ -46,3 +46,4 @@ saas_env/
 
 .vercel
 .env*
+.claude/settings.local.json

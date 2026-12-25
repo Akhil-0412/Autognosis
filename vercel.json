@@ -1,51 +1,19 @@
 {
+  "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
-  "buildCommand": "npm run build",
-  "outputDirectory": ".output/public",
   "installCommand": "npm install",
-  "cleanUrls": true,
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist/client",
   "functions": {
     "api/index.py": {
       "memory": 1024,
-      "maxDuration": 60
+      "maxDuration": 60,
+      "includeFiles": "ai_backend/**/*.py",
+      "excludeFiles": "{node_modules,dist,src,public,.output,.wrangler,ai_backend/venv,ai_backend/tests}/**"
     }
   },
   "rewrites": [
-    {
-      "source": "/analyze",
-      "destination": "/api"
-    },
-    {
-      "source": "/health",
-      "destination": "/api"
-    },
-    {
-      "source": "/documents/process",
-      "destination": "/api"
-    },
-    {
-      "source": "/stripe/(.*)",
-      "destination": "/api"
-    },
-    {
-      "source": "/favicon.svg",
-      "destination": "/favicon.svg"
-    },
-    {
-      "source": "/favicon.ico",
-      "destination": "/favicon.ico"
-    },
-    {
-      "source": "/favicon.png",
-      "destination": "/favicon.png"
-    },
-    {
-      "source": "/assets/(.*)",
-      "destination": "/assets/$1"
-    },
-    {
-      "source": "/(.*)",
-      "destination": "/index.html"
-    }
+    { "source": "/api/(.*)", "destination": "/api/index" },
+    { "source": "/(.*)", "destination": "/index.html" }
   ]
 }
