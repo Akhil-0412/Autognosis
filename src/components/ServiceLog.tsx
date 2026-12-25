@@ -20,6 +20,7 @@ import {
   type ServiceRecord,
   type ServiceRecordInput,
 } from "@/lib/service";
+import { onTabKeys } from "@/lib/a11y";
 import { cn } from "@/lib/utils";
 import type { Vehicle } from "@/lib/vehicles";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -271,6 +272,7 @@ function ImportStep({ vehicle, onClose }: { vehicle: Vehicle; onClose: () => voi
     <div className="space-y-4 p-5">
       <div
         role="tablist"
+        onKeyDown={onTabKeys}
         className="grid grid-cols-2 gap-1 rounded-lg border border-line bg-void/60 p-1"
       >
         {(["file", "paste"] as const).map((t) => (
@@ -278,6 +280,7 @@ function ImportStep({ vehicle, onClose }: { vehicle: Vehicle; onClose: () => voi
             key={t}
             role="tab"
             aria-selected={tab === t}
+            tabIndex={tab === t ? 0 : -1}
             onClick={() => setTab(t)}
             className={cn(
               "rounded-md py-1.5 font-terminal text-xs transition-colors",
@@ -521,7 +524,7 @@ function RecordForm({
             onClick={() =>
               setParts((current) => [...current, { name: "", cost: null, warranty: null }])
             }
-            className="font-terminal text-xs text-ion hover:text-plasma"
+            className="inline-flex min-h-8 items-center font-terminal text-xs text-ion hover:text-plasma"
           >
             + Add a part
           </button>

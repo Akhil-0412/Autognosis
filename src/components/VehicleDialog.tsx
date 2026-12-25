@@ -223,7 +223,7 @@ function VehicleForm({
         </div>
         <div>
           <label htmlFor="veh-vin" className="field-label">
-            VIN <span className="normal-case tracking-normal text-muted/70">(optional)</span>
+            VIN <span className="normal-case tracking-normal text-muted">(optional)</span>
           </label>
           <input
             id="veh-vin"
@@ -244,7 +244,7 @@ function VehicleForm({
       <div>
         <label htmlFor="veh-notes" className="field-label">
           Current symptoms{" "}
-          <span className="normal-case tracking-normal text-muted/70">(optional)</span>
+          <span className="normal-case tracking-normal text-muted">(optional)</span>
         </label>
         <textarea
           id="veh-notes"

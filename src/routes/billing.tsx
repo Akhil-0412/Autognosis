@@ -418,7 +418,7 @@ function History() {
                             href={entry.invoicePdf}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 text-ion hover:text-plasma"
+                            className="inline-flex min-h-8 items-center gap-1 text-ion hover:text-plasma"
                           >
                             <Icon name="download" className="h-4 w-4" /> PDF
                           </a>

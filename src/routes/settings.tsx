@@ -17,6 +17,7 @@ import {
 } from "@/lib/preferences";
 import { useHydrated } from "@/lib/store";
 import { useConsultationCount } from "@/lib/threads";
+import { onTabKeys } from "@/lib/a11y";
 import { cn } from "@/lib/utils";
 import { useVehicles } from "@/lib/vehicles";
 
@@ -60,6 +61,7 @@ function SettingsPage() {
             <div
               role="tablist"
               aria-orientation="vertical"
+              onKeyDown={onTabKeys}
               className="glass-panel flex gap-1 p-2 md:sticky md:top-24 md:flex-col"
             >
               {TABS.map((t) => (
@@ -67,6 +69,7 @@ function SettingsPage() {
                   key={t.id}
                   role="tab"
                   aria-selected={tab === t.id}
+                  tabIndex={tab === t.id ? 0 : -1}
                   onClick={() => setTab(t.id)}
                   className={cn(
                     "flex flex-1 items-center justify-center gap-2.5 rounded-lg px-3 py-2.5 font-terminal text-sm transition-colors md:justify-start md:px-4",

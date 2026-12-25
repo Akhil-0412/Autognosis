@@ -15,9 +15,15 @@ import {
   useVehicles,
   vehicleName,
 } from "@/lib/vehicles";
-import { Dock } from "./Dock";
 import { Icon } from "./Icon";
 import { StatusPill } from "./Status";
+
+const NAV = [
+  { to: "/fleet", label: "Fleet", icon: "directions_car" },
+  { to: "/ai-mechanic", label: "Sparky", icon: "smart_toy" },
+  { to: "/billing", label: "Plans", icon: "credit_card" },
+  { to: "/settings", label: "Settings", icon: "settings" },
+] as const;
 
 export function Logo({ className }: { className?: string }) {
   return (
@@ -53,7 +59,26 @@ export function AppShell({ children }: { children: ReactNode }) {
         Skip to content
       </a>
       <header className="fixed top-0 z-40 flex h-16 w-full items-center justify-between gap-3 border-b border-line bg-glass px-margin-mobile shadow-[inset_0_-1px_0_rgba(255,240,210,0.04),0_8px_24px_-12px_rgba(0,0,0,0.7)] backdrop-blur-md md:px-margin-desktop">
-        <Logo />
+        <div className="flex h-full items-center gap-10">
+          <Logo />
+          <nav aria-label="Main" className="hidden h-full items-stretch gap-1 md:flex">
+            {NAV.map((item) => (
+              <Link
+                key={item.to}
+                to={item.to}
+                aria-current={pathname === item.to ? "page" : undefined}
+                className={cn(
+                  "flex items-center border-b-[3px] px-3 pt-[3px] font-terminal text-xs tracking-wide uppercase transition-colors",
+                  pathname === item.to
+                    ? "border-plasma text-plasma"
+                    : "border-transparent text-muted hover:text-text",
+                )}
+              >
+                {item.label}
+              </Link>
+            ))}
+          </nav>
+        </div>
 
         <div className="flex items-center gap-1.5 sm:gap-2">
           {hydrated && demo ? (
@@ -62,21 +87,13 @@ export function AppShell({ children }: { children: ReactNode }) {
               className="hidden items-center gap-2 rounded-full border border-hazard/50 bg-hazard/10 px-3 py-1 font-terminal text-[11px] text-hazard transition-colors hover:bg-hazard/20 sm:flex"
               title="Hide the three sample vehicles"
             >
-              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-hazard" />
+              <span className="h-1.5 w-1.5 rounded-full bg-hazard" />
               Demo fleet on
               <Icon name="close" className="h-3.5 w-3.5" />
             </button>
           ) : null}
 
           {hydrated ? <AlertsButton /> : null}
-
-          <Link
-            to="/settings"
-            className="hidden rounded-lg p-2 text-muted transition-colors hover:bg-surface-container hover:text-ion sm:block"
-            aria-label="Settings"
-          >
-            <Icon name="settings" className="h-5 w-5" />
-          </Link>
 
           <SignedIn>
             <UserButton
@@ -95,14 +112,32 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       </header>
 
-      {/* Clearance for the fixed header and the floating dock. */}
-      <main id="main" className="min-h-screen w-full pt-20 pb-28">
+      {/* Clearance for the fixed header and, on phones, the tab bar. */}
+      <main id="main" className="min-h-screen w-full pt-20 pb-20 md:pb-8">
         <div key={pathname} className="page-enter">
           {children}
         </div>
       </main>
 
-      <Dock />
+      <nav
+        aria-label="Primary"
+        className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-4 border-t border-line bg-deep pb-[env(safe-area-inset-bottom)] md:hidden"
+      >
+        {NAV.map((item) => (
+          <Link
+            key={item.to}
+            to={item.to}
+            aria-current={pathname === item.to ? "page" : undefined}
+            className={cn(
+              "flex h-16 flex-col items-center justify-center gap-1 border-t-[3px] font-terminal text-[11px] tracking-wide uppercase",
+              pathname === item.to ? "border-plasma text-plasma" : "border-transparent text-muted",
+            )}
+          >
+            <Icon name={item.icon} className="h-5 w-5" />
+            {item.label}
+          </Link>
+        ))}
+      </nav>
     </div>
   );
 }

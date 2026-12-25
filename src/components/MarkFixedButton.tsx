@@ -17,7 +17,7 @@ export function MarkFixedButton({ vehicle, className }: { vehicle: Vehicle; clas
       <button
         onClick={() => setOpen(true)}
         className={cn(
-          "inline-flex items-center gap-1 font-terminal text-[11px] text-safe transition-colors hover:text-text",
+          "inline-flex min-h-8 items-center gap-1 font-terminal text-[11px] text-safe transition-colors hover:text-text",
           className,
         )}
       >

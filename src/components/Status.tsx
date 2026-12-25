@@ -77,7 +77,7 @@ export function HealthRing({
           strokeDasharray={`${shown},100`}
         />
       </svg>
-      <div className={cn("absolute font-terminal text-label-sm font-bold", STATUS_TEXT[status])}>
+      <div className={cn("absolute font-terminal text-base font-bold", STATUS_TEXT[status])}>
         {value}
       </div>
     </div>

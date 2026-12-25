@@ -97,6 +97,12 @@ const CARD_BORDER: Record<VehicleStatus, string> = {
   critical: "border-critical/60 shadow-[0_0_20px_rgba(255,77,26,0.15)] hover:border-critical",
 };
 
+const HEADER_TONE: Record<VehicleStatus, string> = {
+  safe: "bg-deep/70",
+  hazard: "bg-hazard/10",
+  critical: "bg-critical/10",
+};
+
 function FleetPage() {
   const hydrated = useHydrated();
   const navigate = useNavigate();
@@ -206,7 +212,12 @@ function FleetPage() {
                   CARD_BORDER[assessment.status],
                 )}
               >
-                <div className="flex items-center justify-between gap-2 border-b border-line bg-deep/70 px-4 py-3">
+                <div
+                  className={cn(
+                    "flex items-center justify-between gap-2 border-b border-line px-4 py-3",
+                    HEADER_TONE[assessment.status],
+                  )}
+                >
                   <StatusPill status={assessment.status} label={assessment.label} />
                   <div className="flex items-center gap-1">
                     {v.demo ? (
@@ -285,7 +296,7 @@ function FleetPage() {
                     <button
                       onClick={() => open(v)}
                       className={cn(
-                        "flex items-center gap-1 font-semibold hover:underline",
+                        "flex min-h-8 items-center gap-1 font-semibold hover:underline",
                         ASK_TONE[assessment.status],
                       )}
                     >

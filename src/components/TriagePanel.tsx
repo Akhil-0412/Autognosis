@@ -4,6 +4,8 @@ import { cn } from "@/lib/utils";
 import { timeAgo } from "@/lib/vehicles";
 import { Icon } from "./Icon";
 import { SAFE_TO_DRIVE, SEVERITY } from "@/lib/severity";
+import { canScan } from "@/lib/car-zones";
+import { CarScan } from "./CarScan";
 
 const SCALE: Severity[] = ["ok", "monitor", "urgent", "stop"];
 const LIKELIHOOD = {
@@ -51,6 +53,10 @@ export function TriagePanel({
           </div>
         ) : null}
       </div>
+
+      {canScan(triage.systems) ? (
+        <CarScan systems={triage.systems} severity={triage.severity} />
+      ) : null}
 
       <div role="img" aria-label={`Severity: ${meta.label}`}>
         <div className="grid grid-cols-4 gap-1">

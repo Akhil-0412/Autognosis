@@ -120,7 +120,7 @@ function LandingPage() {
         <section className="relative overflow-hidden pt-28 pb-20 md:pt-36 md:pb-28">
           <div className="bg-hero-glow absolute inset-0 opacity-60" />
           <div className="bg-grid absolute inset-0 opacity-30 [mask-image:radial-gradient(ellipse_at_center,black_40%,transparent_75%)]" />
-          <div className="relative container mx-auto grid items-center gap-14 px-margin-mobile md:px-margin-desktop lg:grid-cols-[1.1fr_0.9fr]">
+          <div className="relative container mx-auto grid items-center gap-14 lg:items-start px-margin-mobile md:px-margin-desktop lg:grid-cols-[1.1fr_0.9fr]">
             <div className="stagger">
               <div className="mb-6 inline-flex items-center gap-2 rounded-sm border border-plasma/50 bg-plasma/10 px-3 py-1.5">
                 <Icon name="smart_toy" className="h-4 w-4 text-plasma" aria-hidden />

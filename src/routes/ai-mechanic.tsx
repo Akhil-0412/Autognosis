@@ -1,7 +1,15 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 
 import { AppShell } from "@/components/AppShell";
+import { CarScan } from "@/components/CarScan";
 import { FailureNotice } from "@/components/FailureNotice";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Icon } from "@/components/Icon";
@@ -17,6 +25,7 @@ import { hasActiveWarranty, useRecords } from "@/lib/service";
 import { ask, dismissFailure, greeting, starterPrompts, useSparkyState } from "@/lib/sparky";
 import { useHydrated, useNow } from "@/lib/store";
 import { clearThread, latestTriage, useThread, type ChatMessage } from "@/lib/threads";
+import { onTabKeys } from "@/lib/a11y";
 import { cn } from "@/lib/utils";
 import {
   assessVehicle,
@@ -113,124 +122,178 @@ function Workspace({
   const { pending, failed } = useSparkyState();
   const [panel, setPanel] = useState<"diagnosis" | "service">("diagnosis");
   const [confirmClear, setConfirmClear] = useState(false);
+  // Below lg one view shows at a time. The chat stays laid out (only made
+  // invisible) so its scroll position and draft survive a switch.
+  const [onPanel, setOnPanel] = useState(false);
+  const view = onPanel ? panel : "chat";
+  const wide = useWide();
   const assessment = assessVehicle(vehicle);
   const latest = latestTriage(thread);
 
   return (
-    <div className="grid gap-gutter lg:h-[calc(100dvh-12rem)] lg:min-h-[560px] lg:grid-cols-[minmax(0,1fr)_380px]">
-      {/* ── Conversation ─────────────────────────────────────────── */}
-      <section
-        aria-label="Conversation with Sparky"
-        className="glass-panel flex h-[calc(100dvh-13rem)] min-h-[520px] flex-col overflow-hidden bg-void/70 lg:h-auto lg:min-h-0"
+    <div className="flex h-[calc(100dvh-10rem)] min-h-[460px] flex-col gap-2 md:h-[calc(100dvh-7rem)]">
+      <div
+        role="group"
+        aria-label="View"
+        className="grid shrink-0 grid-cols-3 gap-1 rounded-[4px] border border-line bg-deep p-1 lg:hidden"
       >
-        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-surface-container-low/80 px-4 py-3">
-          <div className="flex min-w-0 items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-plasma/15 text-plasma">
-              <Icon name="directions_car" className="h-5 w-5" />
-            </div>
-            <div className="min-w-0">
-              <label htmlFor="vehicle-switch" className="sr-only">
-                Vehicle
-              </label>
-              <div className="relative">
-                <select
-                  id="vehicle-switch"
-                  value={vehicle.id}
-                  onChange={(e) => setActiveVehicleId(e.target.value)}
-                  className="max-w-full cursor-pointer appearance-none truncate rounded-md bg-transparent py-0.5 pr-6 font-display text-lg font-semibold text-text hover:text-plasma focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-plasma/60"
-                >
-                  {vehicles.map((v) => (
-                    <option key={v.id} value={v.id} className="bg-deep text-base">
-                      {vehicleName(v)} · {v.plate}
-                    </option>
-                  ))}
-                </select>
-                <Icon
-                  name="expand"
-                  className="pointer-events-none absolute top-1/2 right-0 h-4 w-4 -translate-y-1/2 text-muted"
-                />
-              </div>
-              <div className="flex flex-wrap items-center gap-x-2 font-terminal text-[11px] text-muted">
-                <span className="rounded-sm bg-yellow-400 px-1.5 font-bold text-black">
-                  {vehicle.plate}
-                </span>
-                <span>{formatDistance(vehicle.mileage, prefs.distanceUnit)}</span>
-                <span>· {records.length} service records</span>
-              </div>
-            </div>
-          </div>
-          <div className="flex items-center gap-1">
-            <IconButton
-              icon="new_chat"
-              label="New conversation"
-              onClick={() => setConfirmClear(true)}
-              disabled={thread.length === 0}
-            />
-            <IconButton icon="edit" label="Edit vehicle" onClick={onEdit} />
-            <IconButton icon="add" label="Add vehicle" onClick={onAdd} />
-          </div>
-        </header>
-
-        <Conversation
-          vehicle={vehicle}
-          thread={thread}
-          recordCount={records.length}
-          hasWarranty={hasActiveWarranty(records)}
-        />
-
-        <Composer
-          vehicle={vehicle}
-          suggestions={lastSuggestions(thread)}
-          busy={Boolean(pending[vehicle.id])}
-          failed={Boolean(failed[vehicle.id])}
-        />
-      </section>
-
-      {/* ── Diagnosis and service history ────────────────────────── */}
-      <aside className="glass-panel flex min-h-[420px] flex-col overflow-hidden bg-deep/90 lg:min-h-0">
-        <div
-          role="tablist"
-          aria-label="Vehicle panels"
-          className="grid grid-cols-2 border-b border-line"
-        >
-          {(
-            [
-              ["diagnosis", "Diagnosis", "troubleshoot"],
-              ["service", `Service log (${records.length})`, "history"],
-            ] as const
-          ).map(([id, label, icon]) => (
-            <button
-              key={id}
-              role="tab"
-              aria-selected={panel === id}
-              onClick={() => setPanel(id)}
-              className={cn(
-                "flex items-center justify-center gap-2 py-3 font-terminal text-xs tracking-wide uppercase transition-colors",
-                panel === id
-                  ? "border-b-2 border-plasma text-plasma"
-                  : "border-b-2 border-transparent text-muted hover:text-text",
-              )}
-            >
-              <Icon name={icon} className="h-4 w-4" />
-              {label}
-            </button>
-          ))}
-        </div>
-        <div className="flex-1 overflow-y-auto p-5" role="tabpanel">
-          {panel === "service" ? (
-            <ServiceLog vehicle={vehicle} />
-          ) : (
-            <div className="space-y-5">
-              <VehicleStatus vehicle={vehicle} assessment={assessment} />
-              {latest ? (
-                <TriagePanel triage={latest.triage} at={latest.at} market={prefs.market} />
-              ) : (
-                <AwaitingSymptom />
-              )}
-            </div>
+        {(
+          [
+            ["chat", "Chat"],
+            ["diagnosis", "Report"],
+            ["service", "Service log"],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            aria-pressed={view === id}
+            onClick={() => {
+              setOnPanel(id !== "chat");
+              if (id !== "chat") setPanel(id);
+            }}
+            className={cn(
+              "rounded-[3px] py-2 font-terminal text-xs tracking-wide uppercase transition-colors",
+              view === id ? "bg-plasma text-on-primary" : "text-muted hover:text-text",
+            )}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <div className="relative min-h-0 flex-1 lg:grid lg:grid-cols-[minmax(0,1fr)_400px] lg:grid-rows-[minmax(0,1fr)] lg:gap-gutter">
+        {/* ── Conversation ─────────────────────────────────────────── */}
+        <section
+          aria-label="Conversation with Sparky"
+          className={cn(
+            "glass-panel absolute! inset-0 flex min-h-0 flex-col overflow-hidden bg-void/70 lg:static!",
+            onPanel && "max-lg:invisible",
           )}
-        </div>
-      </aside>
+        >
+          <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-surface-container-low/80 px-4 py-3">
+            <div className="flex min-w-0 items-center gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-plasma/15 text-plasma">
+                <Icon name="directions_car" className="h-5 w-5" />
+              </div>
+              <div className="min-w-0">
+                <label htmlFor="vehicle-switch" className="sr-only">
+                  Vehicle
+                </label>
+                <div className="relative">
+                  <select
+                    id="vehicle-switch"
+                    value={vehicle.id}
+                    onChange={(e) => setActiveVehicleId(e.target.value)}
+                    className="max-w-full cursor-pointer appearance-none truncate rounded-md bg-transparent py-0.5 pr-6 font-display text-lg font-semibold text-text hover:text-plasma focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-plasma/60"
+                  >
+                    {vehicles.map((v) => (
+                      <option key={v.id} value={v.id} className="bg-deep text-base">
+                        {vehicleName(v)} · {v.plate}
+                      </option>
+                    ))}
+                  </select>
+                  <Icon
+                    name="expand"
+                    className="pointer-events-none absolute top-1/2 right-0 h-4 w-4 -translate-y-1/2 text-muted"
+                  />
+                </div>
+                <div className="flex flex-wrap items-center gap-x-2 font-terminal text-[11px] text-muted">
+                  <span className="rounded-sm bg-yellow-400 px-1.5 font-bold text-black">
+                    {vehicle.plate}
+                  </span>
+                  <span>{formatDistance(vehicle.mileage, prefs.distanceUnit)}</span>
+                  <span>· {records.length} service records</span>
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center gap-1">
+              <IconButton
+                icon="new_chat"
+                label="New conversation"
+                onClick={() => setConfirmClear(true)}
+                disabled={thread.length === 0}
+              />
+              <IconButton icon="edit" label="Edit vehicle" onClick={onEdit} />
+              <IconButton icon="add" label="Add vehicle" onClick={onAdd} />
+            </div>
+          </header>
+
+          <Conversation
+            vehicle={vehicle}
+            thread={thread}
+            recordCount={records.length}
+            hasWarranty={hasActiveWarranty(records)}
+          />
+
+          <Composer
+            vehicle={vehicle}
+            suggestions={lastSuggestions(thread)}
+            busy={Boolean(pending[vehicle.id])}
+            failed={Boolean(failed[vehicle.id])}
+          />
+        </section>
+
+        {/* ── Diagnosis and service history ────────────────────────── */}
+        <aside
+          className={cn(
+            "glass-panel absolute! inset-0 flex min-h-0 flex-col overflow-hidden bg-deep/90 lg:static!",
+            !onPanel && "max-lg:invisible",
+          )}
+        >
+          <div
+            role="tablist"
+            aria-label="Vehicle panels"
+            onKeyDown={onTabKeys}
+            className="grid grid-cols-2 border-b border-line max-lg:hidden"
+          >
+            {(
+              [
+                ["diagnosis", "Diagnosis", "troubleshoot"],
+                ["service", `Service log (${records.length})`, "history"],
+              ] as const
+            ).map(([id, label, icon]) => (
+              <button
+                key={id}
+                role="tab"
+                aria-selected={panel === id}
+                tabIndex={panel === id ? 0 : -1}
+                onClick={() => setPanel(id)}
+                className={cn(
+                  "flex items-center justify-center gap-2 py-3 font-terminal text-xs tracking-wide uppercase transition-colors",
+                  panel === id
+                    ? "border-b-2 border-plasma text-plasma"
+                    : "border-b-2 border-transparent text-muted hover:text-text",
+                )}
+              >
+                <Icon name={icon} className="h-4 w-4" />
+                {label}
+              </button>
+            ))}
+          </div>
+          <div
+            className="flex-1 overflow-y-auto p-4 focus-visible:-outline-offset-2 lg:p-5"
+            {...(wide
+              ? {
+                  role: "tabpanel",
+                  "aria-label": panel === "service" ? "Service log" : "Diagnosis",
+                }
+              : {})}
+            tabIndex={0}
+          >
+            {panel === "service" ? (
+              <ServiceLog vehicle={vehicle} />
+            ) : (
+              <div className="space-y-5">
+                <VehicleStatus vehicle={vehicle} assessment={assessment} />
+                {latest ? (
+                  <TriagePanel triage={latest.triage} at={latest.at} market={prefs.market} />
+                ) : (
+                  <AwaitingSymptom />
+                )}
+              </div>
+            )}
+          </div>
+        </aside>
+      </div>
 
       <ConfirmDialog
         open={confirmClear}
@@ -244,6 +307,19 @@ function Workspace({
         }}
       />
     </div>
+  );
+}
+
+/** True from the lg breakpoint, where the report's own tabs are on screen. */
+function useWide() {
+  return useSyncExternalStore(
+    (notify) => {
+      const query = window.matchMedia("(min-width: 1024px)");
+      query.addEventListener("change", notify);
+      return () => query.removeEventListener("change", notify);
+    },
+    () => window.matchMedia("(min-width: 1024px)").matches,
+    () => true,
   );
 }
 
@@ -314,14 +390,19 @@ function VehicleStatus({
 
 function AwaitingSymptom() {
   return (
-    <div className="rounded-xl border border-dashed border-ion/30 bg-ion/5 p-5 text-center">
-      <Icon name="troubleshoot" className="mx-auto mb-2 h-7 w-7 text-ion" />
-      <p className="font-terminal text-xs tracking-widest text-ion uppercase">Awaiting a symptom</p>
-      <p className="mt-2 text-xs leading-relaxed text-muted">
-        Describe what the car is doing. Sparky's assessment appears here: how urgent it is, whether
-        it's safe to drive, the likely causes and what the repair should cost.
-      </p>
-    </div>
+    <>
+      <CarScan systems={[]} severity="ok" />
+      <div className="rounded-xl border border-dashed border-ion/30 bg-ion/5 p-5 text-center">
+        <Icon name="troubleshoot" className="mx-auto mb-2 h-7 w-7 text-ion" />
+        <p className="font-terminal text-xs tracking-widest text-ion uppercase">
+          Awaiting a symptom
+        </p>
+        <p className="mt-2 text-xs leading-relaxed text-muted">
+          Describe what the car is doing. Sparky's assessment appears here: how urgent it is,
+          whether it's safe to drive, the likely causes and what the repair should cost.
+        </p>
+      </div>
+    </>
   );
 }
 
@@ -480,7 +561,7 @@ function AnswerBubble({ message }: { message: ChatMessage }) {
                   href={s.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex max-w-full items-center gap-1.5 text-xs text-ion/90 hover:text-ion hover:underline"
+                  className="inline-flex min-h-6 max-w-full items-center gap-1.5 text-xs text-ion/90 hover:text-ion hover:underline"
                 >
                   <Icon name="open_in_new" className="h-3 w-3 shrink-0" />
                   <span className="truncate">{s.title}</span>
